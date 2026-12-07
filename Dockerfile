@@ -8,6 +8,7 @@ COPY tsconfig.json ./
 COPY shared ./shared
 COPY server ./server
 COPY client ./client
+COPY scripts ./scripts
 COPY tests ./tests
 
 RUN bun run typecheck && bun test ./tests && bun run build
