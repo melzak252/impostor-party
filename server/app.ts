@@ -522,9 +522,12 @@ export async function createApp(options: AppOptions): Promise<{ url: string; clo
                 "snapshot" in result
                 && result.snapshot.round
                 && (result.snapshot.settings.language ?? "en") !== "en"
-                && (body.action.type === "start_round" || body.action.type === "next_round" || body.action.type === "skip_round")
+                && (body.action.type === "start_round"
+                  || body.action.type === "next_round"
+                  || body.action.type === "skip_round"
+                  || (body.action.type === "vote_reroll" && result.snapshot.round.id !== body.roundId))
               ) {
-                const localized = await parties.localizeRoundQuestions(code, result.snapshot.round.id, translateText);
+                const localized = await parties.localizeRoundQuestions(code, result.snapshot.round.id, result.snapshot.selfId, translateText);
                 if (localized) return apiResponse({ snapshot: localized });
               }
               return apiResponse(result);

@@ -29,7 +29,9 @@ export const PL_POP_TRANSLATIONS: Readonly<Record<string, string>> = {
   "Most overrated animal?": "Najbardziej przereklamowane zwierzę?",
   "Most chaotic animal Uber driver?": "Najbardziej chaotyczne zwierzę za kółkiem Ubera?",
   "What animal is the biggest menace to society?": "Jakie zwierzę to największe utrapienie dla społeczeństwa?",
-  "What animal would you instantly delete from Earth?": "Jakie zwierzę usunąłbyś z Ziemi w sekundę?",
+  "Which animal should go extinct?": "Jakie zwierzę powinno wyginąć?",
+  "What animal is the best at stealing food?": "Jakie zwierzę najlepiej kradnie jedzenie?",
+  "What animal would move in if you left your door open?": "Jakie zwierzę wprowadziłoby się do ciebie, gdyby drzwi były otwarte?",
 
   // ACTORS (30)
   "Who should play you in your biopic?": "Kto powinien zagrać Cię w Twoim filmie biograficznym?",
@@ -112,7 +114,7 @@ export const PL_POP_TRANSLATIONS: Readonly<Record<string, string>> = {
   "Show you quit halfway through?": "Serial, który rzuciłeś w połowie?",
   "Show you'd love to be a character on?": "Serial, w którym chciałbyś być jedną z postaci?",
   "Show with a character you hate?": "Serial z postacią, której nie znosisz?",
-  "Greatest animated show of all time?": "Najlepszy serial animowany wszech czasów?",
+  "Greatest TV show of all time?": "Najlepszy serial wszech czasów?",
   "Ultimate comfort sitcom?": "Najlepszy sitcom na poprawę humoru?",
   "Show that nailed its finale?": "Serial, który dowiózł finał?",
   "Show that ruined your sleep schedule?": "Serial, przez który rozwaliłeś sobie sen?",

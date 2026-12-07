@@ -3,7 +3,8 @@ import type { QuestionPair } from "../shared/protocol";
 import { projectParty } from "./view";
 import { PartyError, type DeferredActionRequest, type PartyActionContext } from "./party";
 import type { PartyState, RoundState } from "./model";
-import { BUILTIN_QUESTION_PAIRS, getBuiltinQuestionPairs } from "./questions";
+import { questionPairSameAngle } from "./questionMatching";
+import { getBuiltinQuestionPairs, questionPairPool } from "./questions";
 const MAX_CUSTOM_QUESTIONS = 50;
 const MAX_PROMPT_LENGTH = 200;
 
@@ -58,13 +59,46 @@ function randomIndex(context: PartyActionContext, maxExclusive: number): number 
   return selection;
 }
 
-function pairPoolKey(pairId: string): string | null {
-  const parts = pairId.split(":");
-  if (parts[0] === "mix" || parts[0] === "wild" || parts[0] === "loc" || parts[0] === "locwild" || parts[0] === "sug") {
-    return parts[1] ?? null;
+function selectRotatedPair(
+  group: readonly QuestionPair[],
+  state: PartyState,
+  context: PartyActionContext,
+  sameAngle: boolean | undefined,
+  groupSize: number,
+): QuestionPair {
+  let offset = (state.lastRoundNumber + (context.now >>> 0)) % groupSize;
+  if (sameAngle === undefined) return group[offset]!;
+  for (const pair of group) {
+    if (questionPairSameAngle(pair) !== sameAngle) continue;
+    if (offset === 0) return pair;
+    offset -= 1;
   }
-  if (parts[0] === "native") return parts[2] ?? null;
-  return null;
+  throw new Error("No question pairs available for the selected angle class");
+}
+
+function choosePairForNormalGroup(
+  group: readonly QuestionPair[],
+  state: PartyState,
+  context: PartyActionContext,
+): QuestionPair {
+  let sameAngleCount = 0;
+  let differentAngleCount = 0;
+  for (const pair of group) {
+    const sameAngle = questionPairSameAngle(pair);
+    if (sameAngle === undefined) {
+      return selectRotatedPair(group, state, context, undefined, group.length);
+    }
+    if (sameAngle) sameAngleCount += 1;
+    else differentAngleCount += 1;
+  }
+
+  if (sameAngleCount > 0 && differentAngleCount > 0) {
+    const sameAngle = randomIndex(context, 4) === 0;
+    const classSize = sameAngle ? sameAngleCount : differentAngleCount;
+    return selectRotatedPair(group, state, context, sameAngle, classSize);
+  }
+  const sameAngle = sameAngleCount > 0;
+  return selectRotatedPair(group, state, context, sameAngle, group.length);
 }
 
 function startRound(state: PartyState, context: PartyActionContext, mode: "start" | "next" | "skip" = "start"): void {
@@ -86,9 +120,9 @@ function startRound(state: PartyState, context: PartyActionContext, mode: "start
   const isResettingBag = isResettingNormals || unusedPairsInPool.length === 0;
   const selectionPool = unusedPairsInPool.length > 0 ? unusedPairsInPool : normalPool;
   const lastPairId = state.usedQuestionIds.at(-1);
-  const lastPool = lastPairId ? pairPoolKey(lastPairId) : null;
+  const lastPool = lastPairId ? questionPairPool(lastPairId) : undefined;
   const diversePool = lastPool
-    ? selectionPool.filter((pair) => pairPoolKey(pair.id) !== lastPool)
+    ? selectionPool.filter((pair) => questionPairPool(pair.id) !== lastPool)
     : [];
   const candidatePool = diversePool.length > 0 ? diversePool : selectionPool;
   const groupsByNormal = new Map<string, QuestionPair[]>();
@@ -99,7 +133,7 @@ function startRound(state: PartyState, context: PartyActionContext, mode: "start
   }
   const normalGroups = Array.from(groupsByNormal.values());
   const chosenGroup = normalGroups[randomIndex(context, normalGroups.length)]!;
-  const selectedPair = chosenGroup[(state.lastRoundNumber + (context.now >>> 0)) % chosenGroup.length]!;
+  const selectedPair = choosePairForNormalGroup(chosenGroup, state, context);
   const impostor = state.players[randomIndex(context, state.players.length)]!;
   const nextUsedQuestionIds = isResettingBag ? [] : [...state.usedQuestionIds];
   nextUsedQuestionIds.push(selectedPair.id);

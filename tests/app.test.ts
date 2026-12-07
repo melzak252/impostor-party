@@ -3,7 +3,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createApp } from "../server/app";
-import { setApprovedSuggestions } from "../server/questions";
+import { getBuiltinQuestionPairs, setApprovedSuggestions } from "../server/questions";
 
 test("createApp serves the React entry on direct invitation routes and closes cleanly", async () => {
   const directory = await mkdtemp(join(tmpdir(), "impostor-party-"));
@@ -98,6 +98,9 @@ test("suggestion box queues submissions and ADMIN_TOKEN approves them into the c
     const catalogRes = await fetch(new URL("/api/questions", app.url));
     const catalog = (await catalogRes.json()) as { questions: Array<{ text: string }> };
     expect(catalog.questions.some((q) => q.text === text)).toBe(true);
+    expect(getBuiltinQuestionPairs(false, "en", ["friends"]).some((pair) =>
+      pair.normalQuestion === text || pair.impostorQuestion === text,
+    )).toBe(false);
   } finally {
     setApprovedSuggestions([]);
     await app.close();

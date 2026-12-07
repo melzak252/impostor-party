@@ -3,6 +3,8 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createApp } from "../server/app";
+import { getBuiltinQuestionPairs } from "../server/questions";
+import { questionPairSameAngle } from "../server/questionMatching";
 
 type JsonResponse = { response: Response; body: unknown };
 
@@ -511,6 +513,101 @@ test("WebSocket authorization requires matching origin and cookie membership, no
     await expect(connectPartySocket(app, guest.cookie, code, app.url, hostId)).rejects.toThrow("Party WebSocket connection failed");
     expect(field((await jsonRequest(app, "/api/parties")).body, "parties")).toEqual([]);
   } finally {
+    await app.close();
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test("Polish rounds use native and shared prompts, including a guest-triggered reroll", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "impostor-party-shared-prompts-"));
+  const draws: number[] = [];
+  let now = 1_700_000_000_000;
+  const app = await createApp({
+    port: 0,
+    hostname: "127.0.0.1",
+    dbPath: join(directory, "party.sqlite"),
+    now: () => now,
+    randomInt: () => draws.shift() ?? 0,
+  });
+  const sockets: WebSocket[] = [];
+  try {
+    const host = await makeSession(app);
+    const guests = await Promise.all([makeSession(app), makeSession(app)]);
+    const created = await createParty(app, host.cookie, "Host", "private");
+    const code = stringField(snapshot(created), "code");
+    const path = `/api/parties/${code}`;
+    for (const [index, guest] of guests.entries()) {
+      const joined = await jsonRequest(app, `${path}/join`, {
+        method: "POST",
+        cookie: guest.cookie,
+        body: { name: `Guest ${index + 1}` },
+      });
+      expect(joined.response.status).toBe(200);
+    }
+    for (const { cookie } of [host, ...guests]) {
+      sockets.push(await connectPartySocket(app, cookie, code));
+    }
+
+    const action = (cookie: string, roundId: string | null, action: unknown) =>
+      jsonRequest(app, `${path}/actions`, {
+        method: "POST",
+        cookie,
+        body: { expectedPhase: roundId ? "answering" : "lobby", roundId, action },
+      });
+    const configured = await action(host.cookie, null, {
+      type: "set_settings",
+      settings: {
+        visibility: "private",
+        questionRevealMode: "auto",
+        questionSource: "builtin",
+        language: "pl",
+        enabledTopics: ["food_places"],
+      },
+    });
+    expect(configured.response.status).toBe(200);
+
+    const deck = getBuiltinQuestionPairs(false, "pl", ["food_places"]);
+    function choosePair(pairId: string, completedRounds: number) {
+      const candidates = completedRounds ? deck.filter((pair) => pair.id.startsWith("mix:places:")) : deck;
+      const pair = candidates.find((candidate) => candidate.id === pairId)!;
+      const prompts = [...new Set(candidates.map((candidate) => candidate.normalQuestion))];
+      const alternatives = candidates.filter((candidate) => candidate.normalQuestion === pair.normalQuestion);
+      const sameAngleAlternatives = alternatives.filter((candidate) => questionPairSameAngle(candidate) === true);
+      const differentAngleAlternatives = alternatives.filter((candidate) => questionPairSameAngle(candidate) === false);
+      const sameAngle = questionPairSameAngle(pair);
+      const angleAlternatives = sameAngle === undefined
+        ? alternatives
+        : sameAngle ? sameAngleAlternatives : differentAngleAlternatives;
+      const position = angleAlternatives.indexOf(pair);
+      const angleDraw = sameAngleAlternatives.length > 0 && differentAngleAlternatives.length > 0
+        ? sameAngle ? 0 : 1
+        : 0;
+      const rotation = (completedRounds + (now >>> 0)) % angleAlternatives.length;
+      now += (position + angleAlternatives.length - rotation) % angleAlternatives.length;
+      draws.push(prompts.indexOf(pair.normalQuestion), angleDraw, 0);
+    }
+
+    choosePair("mix:foods:pl-food-02:topic-foods-ingredient-breakfast", 0);
+    const started = await action(host.cookie, null, { type: "start_round" });
+    const first = field(snapshot(started), "round");
+    expect(field(first, "privateQuestion")).toBe("Jaki składnik zepsułby jajecznicę?");
+    const firstId = stringField(first, "id");
+    const guest = guests[1]!;
+    const firstGuestView = snapshot(await jsonRequest(app, path, { cookie: guest.cookie }));
+    expect(field(field(firstGuestView, "round"), "privateQuestion")).toBe("Jaki składnik dodasz do farszu na pierogi?");
+
+    const firstVote = await action(guests[0]!.cookie, firstId, { type: "vote_reroll" });
+    expect(field(field(snapshot(firstVote), "round"), "id")).toBe(firstId);
+    choosePair("mix:places:pl-places-01:topic-places-city-lost", 1);
+    const rerolled = snapshot(await action(guest.cookie, firstId, { type: "vote_reroll" }));
+    const replacement = field(rerolled, "round");
+    expect(field(replacement, "id")).not.toBe(firstId);
+    expect(field(rerolled, "selfId")).toBe(field(firstGuestView, "selfId"));
+    expect(field(replacement, "privateQuestion")).toBe("Najlepsze polskie miasto na spontaniczny weekend ze znajomymi?");
+    const hostView = snapshot(await jsonRequest(app, path, { cookie: host.cookie }));
+    expect(field(field(hostView, "round"), "privateQuestion")).toBe("W którym mieście za żadne skarby nie chcesz się zgubić?");
+  } finally {
+    for (const socket of sockets) await closePartySocket(socket);
     await app.close();
     await rm(directory, { recursive: true, force: true });
   }

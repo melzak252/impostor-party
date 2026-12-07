@@ -1,33 +1,9 @@
-import type { GameLanguage, QuestionPair } from "../shared/protocol";
+import type { GameLanguage } from "../shared/protocol";
+import type { QuestionPoolItem } from "./questionMatching";
 
-interface LocalizedPoolItem {
-  id: string;
+interface LocalizedPoolItem extends QuestionPoolItem {
   language: Exclude<GameLanguage, "en">;
-  pool: string;
-  spicy?: boolean;
-  angle: "pos" | "neg" | "weird";
-  text: string;
 }
-
-const LOCALIZED_WILDCARDS: Readonly<Record<string, string>> = {
-  // Polish
-  pl_food: "Wymień dowolne polskie jedzenie lub przekąskę z Żabki.",
-  pl_places: "Wymień dowolne polskie miasto lub miejscowość.",
-  pl_table: "Wskaż dowolną osobę przy tym stole.",
-  pl_spicy: "Wskaż dowolną osobę przy tym stole.",
-  // French
-  fr_life: "Cite un plat, un snack de boulangerie ou une boisson d'apéro.",
-  fr_table: "Désigne quelqu'un autour de cette table.",
-  fr_spicy: "Désigne quelqu'un autour de cette table.",
-  // Spanish
-  es_fiesta: "Di una tapa, comida o bebida típica al azar.",
-  es_table: "Señala a alguien de esta mesa.",
-  es_spicy: "Señala a alguien de esta mesa.",
-  // German
-  de_alltag: "Nenne ein deutsches Essen, einen Snack oder ein Getränk.",
-  de_table: "Zeige auf eine Person hier am Tisch.",
-  de_spicy: "Zeige auf eine Person hier am Tisch.",
-};
 
 const LOCALIZED_ITEMS: readonly LocalizedPoolItem[] = [
   // =========================================================================
@@ -38,70 +14,80 @@ const LOCALIZED_ITEMS: readonly LocalizedPoolItem[] = [
   {
     id: "pl-food-01",
     language: "pl",
-    pool: "pl_food",
+    pool: "foods",
+    matchGroup: "dish",
     angle: "pos",
     text: "Najlepszy hot-dog lub przekąska z Żabki po północy?",
   },
   {
     id: "pl-food-02",
     language: "pl",
-    pool: "pl_food",
+    pool: "foods",
+    matchGroup: "ingredient",
     angle: "pos",
-    text: "Ulubiony farsz do pierogów, który nigdy się nie nudzi?",
+    text: "Jaki składnik dodasz do farszu na pierogi?",
   },
   {
     id: "pl-food-03",
     language: "pl",
-    pool: "pl_food",
-    angle: "pos",
-    text: "Idealny kebab na kacu — jaki sos lub rodzaj?",
+    pool: "foods",
+    matchGroup: "ingredient",
+    angle: "neg",
+    text: "Jakiego składnika nie chcesz w kebabie?",
   },
   {
     id: "pl-food-04",
     language: "pl",
-    pool: "pl_food",
+    pool: "foods",
+    matchGroup: "dish",
     angle: "pos",
     text: "Polski słodycz z dzieciństwa, za który oddałbyś nerkę?",
   },
   {
     id: "pl-food-05",
     language: "pl",
-    pool: "pl_food",
+    pool: "foods",
+    matchGroup: "dish",
     angle: "neg",
     text: "Polskie danie ze stołówki, na sam widok którego uciekasz?",
   },
   {
     id: "pl-food-06",
     language: "pl",
-    pool: "pl_food",
+    pool: "foods",
+    matchGroup: "dish",
     angle: "neg",
     text: "Najbardziej przereklamowana przekąska z Żabki?",
   },
   {
     id: "pl-food-07",
     language: "pl",
-    pool: "pl_food",
+    pool: "foods",
+    matchGroup: "dish",
     angle: "neg",
     text: "Zapiekanka lub fast-food, po którym zawsze żałujesz decyzji?",
   },
   {
     id: "pl-food-08",
     language: "pl",
-    pool: "pl_food",
+    pool: "foods",
+    matchGroup: "ingredient",
     angle: "weird",
-    text: "Co wrzucasz do koszyka w Biedronce o 21:55 przed zamknięciem?",
+    text: "Jaki składnik na kolację bierzesz w Biedronce o 21:55?",
   },
   {
     id: "pl-food-09",
     language: "pl",
-    pool: "pl_food",
+    pool: "foods",
+    matchGroup: "dish",
     angle: "weird",
     text: "Jedyne jedzenie, które potrafisz ugotować bez patrzenia w telefon?",
   },
   {
     id: "pl-food-10",
     language: "pl",
-    pool: "pl_food",
+    pool: "foods",
+    matchGroup: "dish",
     angle: "weird",
     text: "Co stoi na polskim stole na każdym weselu i imieninach?",
   },
@@ -110,70 +96,80 @@ const LOCALIZED_ITEMS: readonly LocalizedPoolItem[] = [
   {
     id: "pl-places-01",
     language: "pl",
-    pool: "pl_places",
+    pool: "places",
+    matchGroup: "city",
     angle: "pos",
     text: "Najlepsze polskie miasto na spontaniczny weekend ze znajomymi?",
   },
   {
     id: "pl-places-02",
     language: "pl",
-    pool: "pl_places",
+    pool: "places",
+    matchGroup: "city",
     angle: "pos",
-    text: "Wymarzone miejsce nad Bałtykiem albo w górach na długi weekend?",
+    text: "Które miasto nad Bałtykiem wybierzesz na długi weekend?",
   },
   {
     id: "pl-places-03",
     language: "pl",
-    pool: "pl_places",
+    pool: "places",
+    matchGroup: "city",
     angle: "pos",
     text: "Miasto w Polsce, w którym zjadłeś najlepsze jedzenie w życiu?",
   },
   {
     id: "pl-places-04",
     language: "pl",
-    pool: "pl_places",
+    pool: "places",
+    matchGroup: "city",
     angle: "neg",
     text: "Polskie miasto, do którego nie chcesz wracać nawet za darmo?",
   },
   {
     id: "pl-places-05",
     language: "pl",
-    pool: "pl_places",
-    angle: "neg",
-    text: "Gdzie w Polsce korki i parawany doprowadzają cię do szału?",
+    pool: "places",
+    matchGroup: "city",
+    angle: "weird",
+    text: "W którym polskim mieście najtrudniej znaleźć miejsce na plaży?",
   },
   {
     id: "pl-places-06",
     language: "pl",
-    pool: "pl_places",
+    pool: "places",
+    matchGroup: "city",
     angle: "neg",
-    text: "Najbardziej przereklamowany kurort wakacyjny w Polsce?",
+    text: "Które polskie miasto jest najbardziej przereklamowane na wakacje?",
   },
   {
     id: "pl-places-07",
     language: "pl",
-    pool: "pl_places",
+    pool: "places",
+    matchGroup: "city",
     angle: "weird",
     text: "Miasto, w którym najłatwiej zgubić się po imprezie?",
   },
   {
     id: "pl-places-08",
     language: "pl",
-    pool: "pl_places",
+    pool: "places",
+    matchGroup: "city",
     angle: "weird",
-    text: "Skąd pochodzi najbardziej memiczny stereotyp w Polsce?",
+    text: "Z jakiego miasta pochodzi najbardziej memiczny polski stereotyp?",
   },
   {
     id: "pl-places-09",
     language: "pl",
-    pool: "pl_places",
+    pool: "places",
+    matchGroup: "city",
     angle: "weird",
-    text: "Gdzie w Polsce wysiadałeś z pociągu PKP z totalnym opóźnieniem?",
+    text: "Do którego polskiego miasta pojedziesz na wakacje bez samochodu?",
   },
   {
     id: "pl-places-10",
     language: "pl",
-    pool: "pl_places",
+    pool: "places",
+    matchGroup: "city",
     angle: "pos",
     text: "Polskie miasto z najlepszym klimatem nocnego życia?",
   },
@@ -182,70 +178,80 @@ const LOCALIZED_ITEMS: readonly LocalizedPoolItem[] = [
   {
     id: "pl-table-01",
     language: "pl",
-    pool: "pl_table",
+    pool: "table_players",
+    matchGroup: "player_name",
     angle: "pos",
     text: "Kto przy tym stole jako pierwszy ogarnie jedzenie na kacu dla całej ekipy?",
   },
   {
     id: "pl-table-02",
     language: "pl",
-    pool: "pl_table",
+    pool: "table_players",
+    matchGroup: "player_name",
     angle: "pos",
     text: "Kto przy tym stole ma najlepszą gadkę i wyjdzie z każdego mandatu?",
   },
   {
     id: "pl-table-03",
     language: "pl",
-    pool: "pl_table",
+    pool: "table_players",
+    matchGroup: "player_name",
     angle: "pos",
     text: "Kto przy tym stole zawsze robi najlepsze memy i zdjęcia z wyjazdów?",
   },
   {
     id: "pl-table-04",
     language: "pl",
-    pool: "pl_table",
+    pool: "table_players",
+    matchGroup: "player_name",
     angle: "neg",
     text: "Kto przy tym stole zawsze spóźnia się minimum 40 minut i mówi, że już jedzie?",
   },
   {
     id: "pl-table-05",
     language: "pl",
-    pool: "pl_table",
+    pool: "table_players",
+    matchGroup: "player_name",
     angle: "neg",
     text: "Kto przy tym stole nigdy nie oddaje BLIK-a bez przypomnienia?",
   },
   {
     id: "pl-table-06",
     language: "pl",
-    pool: "pl_table",
+    pool: "table_players",
+    matchGroup: "player_name",
     angle: "neg",
     text: "Kto przy tym stole odpada z imprezy jako pierwszy przed 23:00?",
   },
   {
     id: "pl-table-07",
     language: "pl",
-    pool: "pl_table",
+    pool: "table_players",
+    matchGroup: "player_name",
     angle: "weird",
     text: "Kto przy tym stole napisałby po pijaku do byłej/byłego o 3 w nocy?",
   },
   {
     id: "pl-table-08",
     language: "pl",
-    pool: "pl_table",
+    pool: "table_players",
+    matchGroup: "player_name",
     angle: "weird",
     text: "Kto przy tym stole zamówi kebab z ostrym sosem i będzie płakać?",
   },
   {
     id: "pl-table-09",
     language: "pl",
-    pool: "pl_table",
+    pool: "table_players",
+    matchGroup: "player_name",
     angle: "weird",
     text: "Kto przy tym stole ma najdziwniejszą historię z przejazdu PKP lub Uberem?",
   },
   {
     id: "pl-table-10",
     language: "pl",
-    pool: "pl_table",
+    pool: "table_players",
+    matchGroup: "player_name",
     angle: "pos",
     text: "Kto przy tym stole przeżyłby najdłużej w polskim survivalu bez zasięgu?",
   },
@@ -254,7 +260,8 @@ const LOCALIZED_ITEMS: readonly LocalizedPoolItem[] = [
   {
     id: "pl-spicy-01",
     language: "pl",
-    pool: "pl_spicy",
+    pool: "table_players",
+    matchGroup: "player_name",
     spicy: true,
     angle: "pos",
     text: "Kto przy tym stole najlepiej całuje według legend tej ekipy?",
@@ -262,7 +269,8 @@ const LOCALIZED_ITEMS: readonly LocalizedPoolItem[] = [
   {
     id: "pl-spicy-02",
     language: "pl",
-    pool: "pl_spicy",
+    pool: "table_players",
+    matchGroup: "player_name",
     spicy: true,
     angle: "pos",
     text: "Kto przy tym stole ma najbardziej pikantną historię z wakacji w Polsce?",
@@ -270,7 +278,8 @@ const LOCALIZED_ITEMS: readonly LocalizedPoolItem[] = [
   {
     id: "pl-spicy-03",
     language: "pl",
-    pool: "pl_spicy",
+    pool: "table_players",
+    matchGroup: "player_name",
     spicy: true,
     angle: "pos",
     text: "Kto przy tym stole mógłby podbić każdego na Tinderze w 5 minut?",
@@ -278,7 +287,8 @@ const LOCALIZED_ITEMS: readonly LocalizedPoolItem[] = [
   {
     id: "pl-spicy-04",
     language: "pl",
-    pool: "pl_spicy",
+    pool: "table_players",
+    matchGroup: "player_name",
     spicy: true,
     angle: "neg",
     text: "Kto przy tym stole wysłał kiedyś ryzykowną fotkę nie do tej osoby?",
@@ -286,7 +296,8 @@ const LOCALIZED_ITEMS: readonly LocalizedPoolItem[] = [
   {
     id: "pl-spicy-05",
     language: "pl",
-    pool: "pl_spicy",
+    pool: "table_players",
+    matchGroup: "player_name",
     spicy: true,
     angle: "neg",
     text: "Kto przy tym stole ma na koncie najbardziej niezręczną randkę roku?",
@@ -294,7 +305,8 @@ const LOCALIZED_ITEMS: readonly LocalizedPoolItem[] = [
   {
     id: "pl-spicy-06",
     language: "pl",
-    pool: "pl_spicy",
+    pool: "table_players",
+    matchGroup: "player_name",
     spicy: true,
     angle: "neg",
     text: "Kto przy tym stole najbardziej udaje grzecznego, a ma najwięcej za uszami?",
@@ -302,7 +314,8 @@ const LOCALIZED_ITEMS: readonly LocalizedPoolItem[] = [
   {
     id: "pl-spicy-07",
     language: "pl",
-    pool: "pl_spicy",
+    pool: "table_players",
+    matchGroup: "player_name",
     spicy: true,
     angle: "weird",
     text: "Kto przy tym stole skusiłby się na szybki numer w toalecie klubu?",
@@ -310,7 +323,8 @@ const LOCALIZED_ITEMS: readonly LocalizedPoolItem[] = [
   {
     id: "pl-spicy-08",
     language: "pl",
-    pool: "pl_spicy",
+    pool: "table_players",
+    matchGroup: "player_name",
     spicy: true,
     angle: "weird",
     text: "Kto przy tym stole ma najdziwniejszy fetysz lub guilty pleasure?",
@@ -318,7 +332,8 @@ const LOCALIZED_ITEMS: readonly LocalizedPoolItem[] = [
   {
     id: "pl-spicy-09",
     language: "pl",
-    pool: "pl_spicy",
+    pool: "table_players",
+    matchGroup: "player_name",
     spicy: true,
     angle: "weird",
     text: "Kto przy tym stole wróciłby do łóżka z eks po dwóch głębszych?",
@@ -326,7 +341,8 @@ const LOCALIZED_ITEMS: readonly LocalizedPoolItem[] = [
   {
     id: "pl-spicy-10",
     language: "pl",
-    pool: "pl_spicy",
+    pool: "table_players",
+    matchGroup: "player_name",
     spicy: true,
     angle: "pos",
     text: "Kto przy tym stole rozkręciłby najostrzejsze afterparty po tym wieczorze?",
@@ -340,114 +356,130 @@ const LOCALIZED_ITEMS: readonly LocalizedPoolItem[] = [
   {
     id: "fr-life-01",
     language: "fr",
-    pool: "fr_life",
+    pool: "foods",
+    matchGroup: "dish",
     angle: "pos",
     text: "La meilleure viennoiserie de boulangerie pour sauver un dimanche matin ?",
   },
   {
     id: "fr-life-02",
     language: "fr",
-    pool: "fr_life",
+    pool: "foods",
+    matchGroup: "dish",
     angle: "pos",
-    text: "Ton incontournable absolu sur une planche d'apéro parfaite ?",
+    text: "Quel plat incontournable pour un apéro entre potes ?",
   },
   {
     id: "fr-life-03",
     language: "fr",
-    pool: "fr_life",
+    pool: "foods",
+    matchGroup: "dish",
     angle: "pos",
     text: "Le meilleur sandwich grec ou kebab de fin de soirée ?",
   },
   {
     id: "fr-life-04",
     language: "fr",
-    pool: "fr_life",
+    pool: "foods",
+    matchGroup: "dish",
     angle: "neg",
-    text: "Le truc de cantine ou de frigo que tu refuses de manger même affamé ?",
+    text: "Le plat de cantine que tu refuses de manger même affamé ?",
   },
   {
     id: "fr-life-05",
     language: "fr",
-    pool: "fr_life",
+    pool: "foods",
+    matchGroup: "drink",
     angle: "neg",
     text: "La boisson d'apéro la plus surcotée selon toi ?",
   },
   {
     id: "fr-life-06",
     language: "fr",
-    pool: "fr_life",
+    pool: "foods",
+    matchGroup: "dish",
     angle: "neg",
-    text: "Le fromage ou plat français dont l'odeur te fait fuir ?",
+    text: "Quel plat français te fait fuir rien qu'à l'odeur ?",
   },
   {
     id: "fr-life-07",
     language: "fr",
-    pool: "fr_life",
+    pool: "foods",
+    matchGroup: "drink",
     angle: "weird",
-    text: "Ce que tu achètes en urgence à la supérette avant qu'elle ferme à 22h ?",
+    text: "Quelle boisson tu prends à la supérette juste avant 22 h ?",
   },
   {
     id: "fr-life-08",
     language: "fr",
-    pool: "fr_life",
-    angle: "weird",
-    text: "Le seul truc que tu commandes quand tu veux faire semblant d'être chic ?",
+    pool: "foods",
+    matchGroup: "drink",
+    angle: "pos",
+    text: "Quel cocktail tu commandes pour faire semblant d'être chic ?",
   },
 
   // fr_table (8) — French friend banter
   {
     id: "fr-table-01",
     language: "fr",
-    pool: "fr_table",
+    pool: "table_players",
+    matchGroup: "player_name",
     angle: "pos",
     text: "Qui autour de cette table organise toujours les meilleurs apéros ?",
   },
   {
     id: "fr-table-02",
     language: "fr",
-    pool: "fr_table",
+    pool: "table_players",
+    matchGroup: "player_name",
     angle: "pos",
     text: "Qui autour de cette table a le meilleur bagout pour éviter une amende ?",
   },
   {
     id: "fr-table-03",
     language: "fr",
-    pool: "fr_table",
+    pool: "table_players",
+    matchGroup: "player_name",
     angle: "pos",
     text: "Qui autour de cette table connaît les meilleurs bons plans bouffe ?",
   },
   {
     id: "fr-table-04",
     language: "fr",
-    pool: "fr_table",
+    pool: "table_players",
+    matchGroup: "player_name",
     angle: "neg",
     text: "Qui autour de cette table râle le plus fort dès que le métro a 2 minutes de retard ?",
   },
   {
     id: "fr-table-05",
     language: "fr",
-    pool: "fr_table",
+    pool: "table_players",
+    matchGroup: "player_name",
     angle: "neg",
     text: "Qui autour de cette table disparaît au moment de payer l'addition ?",
   },
   {
     id: "fr-table-06",
     language: "fr",
-    pool: "fr_table",
+    pool: "table_players",
+    matchGroup: "player_name",
     angle: "neg",
     text: "Qui autour de cette table s'endort sur le canapé avant minuit ?",
   },
   {
     id: "fr-table-07",
     language: "fr",
-    pool: "fr_table",
+    pool: "table_players",
+    matchGroup: "player_name",
     angle: "weird",
     text: "Qui autour de cette table pourrait rater son arrêt de RER à cause d'un débat inutile ?",
   },
   {
     id: "fr-table-08",
     language: "fr",
-    pool: "fr_table",
+    pool: "table_players",
+    matchGroup: "player_name",
     angle: "weird",
     text: "Qui autour de cette table dit « j'arrive dans 5 min » alors qu'il est sous la douche ?",
   },
@@ -456,7 +488,8 @@ const LOCALIZED_ITEMS: readonly LocalizedPoolItem[] = [
   {
     id: "fr-spicy-01",
     language: "fr",
-    pool: "fr_spicy",
+    pool: "table_players",
+    matchGroup: "player_name",
     spicy: true,
     angle: "pos",
     text: "Qui autour de cette table embrasse le mieux selon la légende ?",
@@ -464,7 +497,8 @@ const LOCALIZED_ITEMS: readonly LocalizedPoolItem[] = [
   {
     id: "fr-spicy-02",
     language: "fr",
-    pool: "fr_spicy",
+    pool: "table_players",
+    matchGroup: "player_name",
     spicy: true,
     angle: "pos",
     text: "Qui autour de cette table a le plus de succès en soirée après deux verres ?",
@@ -472,7 +506,8 @@ const LOCALIZED_ITEMS: readonly LocalizedPoolItem[] = [
   {
     id: "fr-spicy-03",
     language: "fr",
-    pool: "fr_spicy",
+    pool: "table_players",
+    matchGroup: "player_name",
     spicy: true,
     angle: "neg",
     text: "Qui autour de cette table a déjà envoyé un message très chaud au mauvais destinataire ?",
@@ -480,7 +515,8 @@ const LOCALIZED_ITEMS: readonly LocalizedPoolItem[] = [
   {
     id: "fr-spicy-04",
     language: "fr",
-    pool: "fr_spicy",
+    pool: "table_players",
+    matchGroup: "player_name",
     spicy: true,
     angle: "neg",
     text: "Qui autour de cette table cache le dossier le plus gênant sur son ex ?",
@@ -488,7 +524,8 @@ const LOCALIZED_ITEMS: readonly LocalizedPoolItem[] = [
   {
     id: "fr-spicy-05",
     language: "fr",
-    pool: "fr_spicy",
+    pool: "table_players",
+    matchGroup: "player_name",
     spicy: true,
     angle: "neg",
     text: "Qui autour de cette table fait semblant d'être sage alors que pas du tout ?",
@@ -496,7 +533,8 @@ const LOCALIZED_ITEMS: readonly LocalizedPoolItem[] = [
   {
     id: "fr-spicy-06",
     language: "fr",
-    pool: "fr_spicy",
+    pool: "table_players",
+    matchGroup: "player_name",
     spicy: true,
     angle: "weird",
     text: "Qui autour de cette table serait capable de ghoster quelqu'un après un date parfait ?",
@@ -504,7 +542,8 @@ const LOCALIZED_ITEMS: readonly LocalizedPoolItem[] = [
   {
     id: "fr-spicy-07",
     language: "fr",
-    pool: "fr_spicy",
+    pool: "table_players",
+    matchGroup: "player_name",
     spicy: true,
     angle: "weird",
     text: "Qui autour de cette table a le fantasme le plus improbable ?",
@@ -512,7 +551,8 @@ const LOCALIZED_ITEMS: readonly LocalizedPoolItem[] = [
   {
     id: "fr-spicy-08",
     language: "fr",
-    pool: "fr_spicy",
+    pool: "table_players",
+    matchGroup: "player_name",
     spicy: true,
     angle: "pos",
     text: "Qui autour de cette table pourrait séduire n'importe qui en terrasse ?",
@@ -526,56 +566,64 @@ const LOCALIZED_ITEMS: readonly LocalizedPoolItem[] = [
   {
     id: "es-fiesta-01",
     language: "es",
-    pool: "es_fiesta",
+    pool: "foods",
+    matchGroup: "dish",
     angle: "pos",
     text: "¿La mejor tapa para pedir siempre en cualquier bar?",
   },
   {
     id: "es-fiesta-02",
     language: "es",
-    pool: "es_fiesta",
+    pool: "foods",
+    matchGroup: "drink",
     angle: "pos",
     text: "¿Tu bebida favorita para empezar una buena noche de fiesta?",
   },
   {
     id: "es-fiesta-03",
     language: "es",
-    pool: "es_fiesta",
+    pool: "foods",
+    matchGroup: "dish",
     angle: "pos",
     text: "¿El mejor desayuno de resaca después de volver a las 7 de la mañana?",
   },
   {
     id: "es-fiesta-04",
     language: "es",
-    pool: "es_fiesta",
+    pool: "foods",
+    matchGroup: "dish",
     angle: "neg",
     text: "¿La tapa o plato típico más sobrevalorado que existe?",
   },
   {
     id: "es-fiesta-05",
     language: "es",
-    pool: "es_fiesta",
+    pool: "foods",
+    matchGroup: "dish",
     angle: "neg",
     text: "¿Qué comida de bar te da ardor solo de mirarla?",
   },
   {
     id: "es-fiesta-06",
     language: "es",
-    pool: "es_fiesta",
+    pool: "foods",
+    matchGroup: "drink",
     angle: "neg",
     text: "¿El chupito que juraste no volver a tomar nunca más?",
   },
   {
     id: "es-fiesta-07",
     language: "es",
-    pool: "es_fiesta",
+    pool: "foods",
+    matchGroup: "drink",
     angle: "weird",
-    text: "¿Qué compras en el chino de la esquina a las 2 de la madrugada?",
+    text: "¿Qué bebida compras en el chino de la esquina a las dos de la madrugada?",
   },
   {
     id: "es-fiesta-08",
     language: "es",
-    pool: "es_fiesta",
+    pool: "foods",
+    matchGroup: "dish",
     angle: "weird",
     text: "¿Qué plato nunca falta en casa de tu abuela aunque haga 40 grados?",
   },
@@ -584,56 +632,64 @@ const LOCALIZED_ITEMS: readonly LocalizedPoolItem[] = [
   {
     id: "es-table-01",
     language: "es",
-    pool: "es_table",
+    pool: "table_players",
+    matchGroup: "player_name",
     angle: "pos",
     text: "¿Quién de esta mesa aguanta la fiesta hasta el último after?",
   },
   {
     id: "es-table-02",
     language: "es",
-    pool: "es_table",
+    pool: "table_players",
+    matchGroup: "player_name",
     angle: "pos",
     text: "¿Quién de esta mesa siempre encuentra el mejor bar con tapas gratis?",
   },
   {
     id: "es-table-03",
     language: "es",
-    pool: "es_table",
+    pool: "table_players",
+    matchGroup: "player_name",
     angle: "pos",
     text: "¿Quién de esta mesa tiene más labia para entrar gratis en la discoteca?",
   },
   {
     id: "es-table-04",
     language: "es",
-    pool: "es_table",
+    pool: "table_players",
+    matchGroup: "player_name",
     angle: "neg",
     text: "¿Quién de esta mesa dice 'ya estoy bajando' cuando aún está en pijama?",
   },
   {
     id: "es-table-05",
     language: "es",
-    pool: "es_table",
+    pool: "table_players",
+    matchGroup: "player_name",
     angle: "neg",
     text: "¿Quién de esta mesa siempre se olvida de hacer el Bizum?",
   },
   {
     id: "es-table-06",
     language: "es",
-    pool: "es_table",
+    pool: "table_players",
+    matchGroup: "player_name",
     angle: "neg",
     text: "¿Quién de esta mesa se echa una siesta de 20 minutos y se despierta de noche?",
   },
   {
     id: "es-table-07",
     language: "es",
-    pool: "es_table",
+    pool: "table_players",
+    matchGroup: "player_name",
     angle: "weird",
     text: "¿Quién de esta mesa acaba hablando con desconocidos en la cola del baño?",
   },
   {
     id: "es-table-08",
     language: "es",
-    pool: "es_table",
+    pool: "table_players",
+    matchGroup: "player_name",
     angle: "weird",
     text: "¿Quién de esta mesa manda audios de 6 minutos por WhatsApp?",
   },
@@ -642,7 +698,8 @@ const LOCALIZED_ITEMS: readonly LocalizedPoolItem[] = [
   {
     id: "es-spicy-01",
     language: "es",
-    pool: "es_spicy",
+    pool: "table_players",
+    matchGroup: "player_name",
     spicy: true,
     angle: "pos",
     text: "¿Quién de esta mesa liga más rápido con solo una mirada?",
@@ -650,7 +707,8 @@ const LOCALIZED_ITEMS: readonly LocalizedPoolItem[] = [
   {
     id: "es-spicy-02",
     language: "es",
-    pool: "es_spicy",
+    pool: "table_players",
+    matchGroup: "player_name",
     spicy: true,
     angle: "pos",
     text: "¿Quién de esta mesa tiene la historia más picante de un verano en la playa?",
@@ -658,7 +716,8 @@ const LOCALIZED_ITEMS: readonly LocalizedPoolItem[] = [
   {
     id: "es-spicy-03",
     language: "es",
-    pool: "es_spicy",
+    pool: "table_players",
+    matchGroup: "player_name",
     spicy: true,
     angle: "neg",
     text: "¿Quién de esta mesa volvería con su ex después de tres copas?",
@@ -666,7 +725,8 @@ const LOCALIZED_ITEMS: readonly LocalizedPoolItem[] = [
   {
     id: "es-spicy-04",
     language: "es",
-    pool: "es_spicy",
+    pool: "table_players",
+    matchGroup: "player_name",
     spicy: true,
     angle: "neg",
     text: "¿Quién de esta mesa tiene el historial de citas más desastroso?",
@@ -674,7 +734,8 @@ const LOCALIZED_ITEMS: readonly LocalizedPoolItem[] = [
   {
     id: "es-spicy-05",
     language: "es",
-    pool: "es_spicy",
+    pool: "table_players",
+    matchGroup: "player_name",
     spicy: true,
     angle: "neg",
     text: "¿Quién de esta mesa parece un ángel pero tiene más peligro que nadie?",
@@ -682,7 +743,8 @@ const LOCALIZED_ITEMS: readonly LocalizedPoolItem[] = [
   {
     id: "es-spicy-06",
     language: "es",
-    pool: "es_spicy",
+    pool: "table_players",
+    matchGroup: "player_name",
     spicy: true,
     angle: "weird",
     text: "¿Quién de esta mesa mandaría una foto subida de tono por error al grupo familiar?",
@@ -690,7 +752,8 @@ const LOCALIZED_ITEMS: readonly LocalizedPoolItem[] = [
   {
     id: "es-spicy-07",
     language: "es",
-    pool: "es_spicy",
+    pool: "table_players",
+    matchGroup: "player_name",
     spicy: true,
     angle: "weird",
     text: "¿Quién de esta mesa tiene el fetiche o gusto más raro en secreto?",
@@ -698,7 +761,8 @@ const LOCALIZED_ITEMS: readonly LocalizedPoolItem[] = [
   {
     id: "es-spicy-08",
     language: "es",
-    pool: "es_spicy",
+    pool: "table_players",
+    matchGroup: "player_name",
     spicy: true,
     angle: "pos",
     text: "¿Quién de esta mesa besa mejor según los rumores del grupo?",
@@ -712,114 +776,130 @@ const LOCALIZED_ITEMS: readonly LocalizedPoolItem[] = [
   {
     id: "de-alltag-01",
     language: "de",
-    pool: "de_alltag",
+    pool: "foods",
+    matchGroup: "drink",
     angle: "pos",
     text: "Welches Feierabend-Getränk rettet dir jeden miesen Tag?",
   },
   {
     id: "de-alltag-02",
     language: "de",
-    pool: "de_alltag",
+    pool: "foods",
+    matchGroup: "dish",
     angle: "pos",
-    text: "Was gehört für dich unbedingt in den perfekten Döner?",
+    text: "Welcher Döner ist für dich der beste?",
   },
   {
     id: "de-alltag-03",
     language: "de",
-    pool: "de_alltag",
+    pool: "foods",
+    matchGroup: "dish",
     angle: "pos",
     text: "Der beste deutsche Snack vom Bäcker oder Späti um 2 Uhr nachts?",
   },
   {
     id: "de-alltag-04",
     language: "de",
-    pool: "de_alltag",
+    pool: "foods",
+    matchGroup: "dish",
     angle: "neg",
     text: "Welches typisch deutsche Essen kannst du absolut nicht ausstehen?",
   },
   {
     id: "de-alltag-05",
     language: "de",
-    pool: "de_alltag",
+    pool: "foods",
+    matchGroup: "drink",
     angle: "neg",
     text: "Welches Bier oder Mischgetränk ist komplett überbewertet?",
   },
   {
     id: "de-alltag-06",
     language: "de",
-    pool: "de_alltag",
+    pool: "foods",
+    matchGroup: "dish",
     angle: "neg",
     text: "Welcher Imbiss-Klassiker liegt dir immer wie ein Stein im Magen?",
   },
   {
     id: "de-alltag-07",
     language: "de",
-    pool: "de_alltag",
+    pool: "foods",
+    matchGroup: "drink",
     angle: "weird",
-    text: "Was kaufst du panisch um 20:58 Uhr bei Aldi vor Ladenschluss?",
+    text: "Welches Getränk kaufst du bei Aldi noch schnell kurz vor Ladenschluss?",
   },
   {
     id: "de-alltag-08",
     language: "de",
-    pool: "de_alltag",
+    pool: "foods",
+    matchGroup: "dish",
     angle: "weird",
-    text: "Was isst du heimlich direkt aus dem Kühlschrank, wenn niemand guckt?",
+    text: "Welcher Kühlschrank-Snack ist dein heimlicher Favorit?",
   },
 
   // de_table (8) — German friend banter
   {
     id: "de-table-01",
     language: "de",
-    pool: "de_table",
+    pool: "table_players",
+    matchGroup: "player_name",
     angle: "pos",
     text: "Wer hier am Tisch kennt den besten Dönerladen in der ganzen Stadt?",
   },
   {
     id: "de-table-02",
     language: "de",
-    pool: "de_table",
+    pool: "table_players",
+    matchGroup: "player_name",
     angle: "pos",
     text: "Wer hier am Tisch plant jeden Urlaub mit perfektem Excel-Sheet?",
   },
   {
     id: "de-table-03",
     language: "de",
-    pool: "de_table",
+    pool: "table_players",
+    matchGroup: "player_name",
     angle: "pos",
     text: "Wer hier am Tisch hält beim Feiern immer bis zum ersten Zug durch?",
   },
   {
     id: "de-table-04",
     language: "de",
-    pool: "de_table",
+    pool: "table_players",
+    matchGroup: "player_name",
     angle: "neg",
     text: "Wer hier am Tisch regt sich am lautesten über die Deutsche Bahn auf?",
   },
   {
     id: "de-table-05",
     language: "de",
-    pool: "de_table",
+    pool: "table_players",
+    matchGroup: "player_name",
     angle: "neg",
     text: "Wer hier am Tisch schickt dir für 1,20 € noch eine PayPal-Anfrage?",
   },
   {
     id: "de-table-06",
     language: "de",
-    pool: "de_table",
+    pool: "table_players",
+    matchGroup: "player_name",
     angle: "neg",
     text: "Wer hier am Tisch verschwindet auf Partys einfach ohne Tschüss zu sagen?",
   },
   {
     id: "de-table-07",
     language: "de",
-    pool: "de_table",
+    pool: "table_players",
+    matchGroup: "player_name",
     angle: "weird",
     text: "Wer hier am Tisch hat schon mal im Nachtbus geschlafen und die Endstation verpasst?",
   },
   {
     id: "de-table-08",
     language: "de",
-    pool: "de_table",
+    pool: "table_players",
+    matchGroup: "player_name",
     angle: "weird",
     text: "Wer hier am Tisch reserviert am liebsten schon morgens die Liege mit dem Handtuch?",
   },
@@ -828,7 +908,8 @@ const LOCALIZED_ITEMS: readonly LocalizedPoolItem[] = [
   {
     id: "de-spicy-01",
     language: "de",
-    pool: "de_spicy",
+    pool: "table_players",
+    matchGroup: "player_name",
     spicy: true,
     angle: "pos",
     text: "Wer hier am Tisch küsst angeblich am besten?",
@@ -836,7 +917,8 @@ const LOCALIZED_ITEMS: readonly LocalizedPoolItem[] = [
   {
     id: "de-spicy-02",
     language: "de",
-    pool: "de_spicy",
+    pool: "table_players",
+    matchGroup: "player_name",
     spicy: true,
     angle: "pos",
     text: "Wer hier am Tisch hat die wildeste Geschichte aus dem letzten Club-Abend?",
@@ -844,7 +926,8 @@ const LOCALIZED_ITEMS: readonly LocalizedPoolItem[] = [
   {
     id: "de-spicy-03",
     language: "de",
-    pool: "de_spicy",
+    pool: "table_players",
+    matchGroup: "player_name",
     spicy: true,
     angle: "neg",
     text: "Wer hier am Tisch schreibt nach drei Bier garantiert dem oder der Ex?",
@@ -852,7 +935,8 @@ const LOCALIZED_ITEMS: readonly LocalizedPoolItem[] = [
   {
     id: "de-spicy-04",
     language: "de",
-    pool: "de_spicy",
+    pool: "table_players",
+    matchGroup: "player_name",
     spicy: true,
     angle: "neg",
     text: "Wer hier am Tisch hatte schon das peinlichste Tinder-Date des Jahres?",
@@ -860,7 +944,8 @@ const LOCALIZED_ITEMS: readonly LocalizedPoolItem[] = [
   {
     id: "de-spicy-05",
     language: "de",
-    pool: "de_spicy",
+    pool: "table_players",
+    matchGroup: "player_name",
     spicy: true,
     angle: "neg",
     text: "Wer hier am Tisch tut am bravsten, hat es aber faustdick hinter den Ohren?",
@@ -868,7 +953,8 @@ const LOCALIZED_ITEMS: readonly LocalizedPoolItem[] = [
   {
     id: "de-spicy-06",
     language: "de",
-    pool: "de_spicy",
+    pool: "table_players",
+    matchGroup: "player_name",
     spicy: true,
     angle: "weird",
     text: "Wer hier am Tisch würde heimlich ein heißes Foto aus Versehen in die Familiengruppe schicken?",
@@ -876,7 +962,8 @@ const LOCALIZED_ITEMS: readonly LocalizedPoolItem[] = [
   {
     id: "de-spicy-07",
     language: "de",
-    pool: "de_spicy",
+    pool: "table_players",
+    matchGroup: "player_name",
     spicy: true,
     angle: "weird",
     text: "Wer hier am Tisch hat den seltsamsten geheimen Kink?",
@@ -884,75 +971,13 @@ const LOCALIZED_ITEMS: readonly LocalizedPoolItem[] = [
   {
     id: "de-spicy-08",
     language: "de",
-    pool: "de_spicy",
+    pool: "table_players",
+    matchGroup: "player_name",
     spicy: true,
     angle: "pos",
     text: "Wer hier am Tisch könnte an der Bar innerhalb von fünf Minuten jeden klarmachen?",
   },
 ];
-
-function buildLocalizedPairs(
-  language: Exclude<GameLanguage, "en">,
-  spicyMode: boolean,
-): readonly QuestionPair[] {
-  const byPool = new Map<string, LocalizedPoolItem[]>();
-  for (const item of LOCALIZED_ITEMS) {
-    if (item.language !== language) continue;
-    if (!spicyMode && item.spicy) continue;
-    const list = byPool.get(item.pool) ?? [];
-    list.push(item);
-    byPool.set(item.pool, list);
-  }
-
-  const pairs: QuestionPair[] = [];
-  byPool.forEach((group, pool) => {
-    for (let i = 0; i < group.length; i += 1) {
-      const normal = group[i]!;
-      for (let j = 0; j < group.length; j += 1) {
-        if (i === j) continue;
-        const impostor = group[j]!;
-        if (normal.angle === impostor.angle) continue;
-        if (normal.text.trim().toLowerCase() === impostor.text.trim().toLowerCase()) continue;
-        pairs.push({
-          id: `loc:${pool}:${normal.id}:${impostor.id}`,
-          normalQuestion: normal.text,
-          impostorQuestion: impostor.text,
-        });
-      }
-      const wildcard = LOCALIZED_WILDCARDS[pool];
-      if (wildcard) {
-        pairs.push({
-          id: `locwild:${pool}:${normal.id}`,
-          normalQuestion: normal.text,
-          impostorQuestion: wildcard,
-        });
-      }
-    }
-  });
-  return pairs;
-}
-
-const LOCALIZED_PAIR_CACHE: Record<
-  Exclude<GameLanguage, "en">,
-  { friendly: readonly QuestionPair[]; spicy: readonly QuestionPair[] }
-> = {
-  pl: {
-    friendly: buildLocalizedPairs("pl", false),
-    spicy: buildLocalizedPairs("pl", true),
-  },
-  fr: {
-    friendly: buildLocalizedPairs("fr", false),
-    spicy: buildLocalizedPairs("fr", true),
-  },
-  es: {
-    friendly: buildLocalizedPairs("es", false),
-    spicy: buildLocalizedPairs("es", true),
-  },
-  de: {
-    friendly: buildLocalizedPairs("de", false),
-    spicy: buildLocalizedPairs("de", true),
-  },
-};
 
 const NATIVE_TEXTS_BY_LANGUAGE: Record<Exclude<GameLanguage, "en">, ReadonlySet<string>> = (() => {
   const sets: Record<Exclude<GameLanguage, "en">, Set<string>> = {
@@ -963,19 +988,10 @@ const NATIVE_TEXTS_BY_LANGUAGE: Record<Exclude<GameLanguage, "en">, ReadonlySet<
   };
   for (const item of LOCALIZED_ITEMS) {
     sets[item.language].add(item.text.trim().toLowerCase());
-    const wildcard = LOCALIZED_WILDCARDS[item.pool];
-    if (wildcard) {
-      sets[item.language].add(wildcard.trim().toLowerCase());
-    }
   }
   return sets;
 })();
 
-export function getLocalizedPairs(language: GameLanguage, spicyMode: boolean): readonly QuestionPair[] {
-  if (language === "en") return [];
-  const entry = LOCALIZED_PAIR_CACHE[language];
-  return spicyMode ? entry.spicy : entry.friendly;
-}
 
 export function isNativeLocalizedQuestion(language: GameLanguage, text: string): boolean {
   if (language === "en") return false;

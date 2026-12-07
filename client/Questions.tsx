@@ -471,7 +471,9 @@ export function QuestionsPage() {
             <option value="all">{t.questions.allAngles}</option>
             <option value="pos">pos</option>
             <option value="neg">neg</option>
+            <option value="neutral">neutral</option>
             <option value="weird">weird</option>
+            <option value="random">random</option>
             <option value="classic">classic</option>
             <option value="community">community</option>
           </select>

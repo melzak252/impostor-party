@@ -1,10 +1,11 @@
 import { expect, test } from "bun:test";
-import type { ColorId } from "../shared/protocol";
+import { GameLanguageSchema, QUESTION_TOPIC_LIST, type ColorId } from "../shared/protocol";
 import { projectParty } from "../server/view";
 import { PartyError, type DeferredActionRequest, type PartyActionContext } from "../server/party";
 import type { PartyState, PlayerState } from "../server/model";
 import { advanceGameDeadline, applyGameAction } from "../server/game";
-import { BUILTIN_QUESTION_PAIRS } from "../server/questions";
+import { getBuiltinQuestionPairs, getQuestionCatalog } from "../server/questions";
+import { buildQuestionPairs, questionPairSameAngle, type QuestionPoolItem } from "../server/questionMatching";
 
 const PLAYER_IDS = [
   "00000000-0000-4000-8000-000000000001",
@@ -75,39 +76,274 @@ function caughtPartyError(run: () => void): PartyError {
   }
   throw new Error("Expected a party action to fail");
 }
+function pairHasSameAngle(pairId: string, angleByQuestionId: ReadonlyMap<string, string>): boolean {
+  const [, , normalId, impostorId] = pairId.split(":");
+  const normalAngle = normalId ? angleByQuestionId.get(normalId) : undefined;
+  const impostorAngle = impostorId ? angleByQuestionId.get(impostorId) : undefined;
+  if (normalAngle === undefined || impostorAngle === undefined) {
+    throw new Error(`Missing question angle for pair: ${pairId}`);
+  }
+  return normalAngle === impostorAngle;
+}
 
-test("built-in catalogue contains all 24 exact ordered question pairs", () => {
-  const expected = [
-    ["How many push-ups can you do in a row?", "Pick a random whole number between 1 and 40."],
-    ["How many doughnuts could you eat in one sitting?", "How many slices of pizza could you eat in one sitting?"],
-    ["How old were you when you had your first crush?", "How old were you when you got your first phone?"],
-    ["How many alarms do you set in the morning?", "How many times do you hit snooze before getting up?"],
-    ["How many minutes does it take you to get ready to go out?", "How many minutes do you spend in the shower?"],
-    ["How many hours do you usually sleep each night?", "How many hours of screen time do you have each day?"],
-    ["How many countries have you visited?", "How many different cities have you lived in?"],
-    ["How many cups of coffee do you drink in a week?", "How many cups of tea do you drink in a week?"],
-    ["How many seconds can you hold a plank?", "How many seconds can you hold your breath?"],
-    ["How many different apps do you open in a day?", "How many messages do you send in a day?"],
-    ["How many pets have you had in your life?", "How many houseplants are in your home?"],
-    ["How many minutes is your usual commute?", "How many minutes would you wait in line for your favourite food?"],
-    ["How old were you when you learned to swim?", "How old were you when you learned to ride a bike?"],
-    ["How many browser tabs do you have open right now?", "How many unread emails do you have right now?"],
-    ["How many movies do you watch in a month?", "How many TV episodes do you watch in a week?"],
-    ["How many days would your ideal holiday last?", "How many days could you go without the internet?"],
-    ["How many pairs of shoes do you own?", "How many hats do you own?"],
-    ["How many pizza slices would you buy for a small party?", "How many people would you invite to a small party?"],
-    ["How many sit-ups can you do in a row?", "How many squats can you do in a row?"],
-    ["How many books have you read in the last year?", "How many video games have you finished in the last year?"],
-    ["How many minutes do you walk on a typical day?", "How many minutes do you exercise on a typical day?"],
-    ["How old were you at your first concert?", "How old were you on your first trip without your parents?"],
-    ["How many photos did you take last week?", "How many times do you unlock your phone in a day?"],
-    ["How many passwords can you remember without checking?", "How many phone numbers do you know by heart?"],
+function builtinAngleGroups() {
+  const pairs = getBuiltinQuestionPairs(false, "en");
+  const pairById = new Map(pairs.map((pair) => [pair.id, pair] as const));
+  const groups = new Map<string, { sameAngleCount: number; differentAngleCount: number }>();
+  for (const pair of pairs) {
+    let group = groups.get(pair.normalQuestion);
+    if (!group) {
+      group = { sameAngleCount: 0, differentAngleCount: 0 };
+      groups.set(pair.normalQuestion, group);
+    }
+    if (questionPairSameAngle(pair)) group.sameAngleCount += 1;
+    else group.differentAngleCount += 1;
+  }
+  return { pairById, groups };
+}
+
+
+test("every built-in question has at least two distinct written alternatives per topic, language, and available mode", () => {
+  const questions = getQuestionCatalog().questions.filter((question) => question.angle !== "community");
+  for (const language of GameLanguageSchema.options) {
+    for (const spicy of [false, true]) {
+      for (const { id: topicId, pools } of QUESTION_TOPIC_LIST) {
+        const topicPools = new Set(pools);
+        const playable = questions.filter((question) =>
+          topicPools.has(question.pool)
+          && (question.language === "en" || question.language === language)
+          && (spicy || !question.spicy),
+        );
+        const byId = new Map(playable.map((question) => [question.id, question]));
+        expect(byId.size).toBe(playable.length);
+        const alternates = new Map<string, Set<string>>();
+        const sharedAlternates = new Map<string, Set<string>>();
+
+        for (const pair of getBuiltinQuestionPairs(spicy, language, [topicId])) {
+          const [prefix, , normalId, otherId] = pair.id.split(":");
+          const normal = byId.get(normalId!);
+          const other = byId.get(otherId!);
+          if (
+            !normal
+            || !other
+            || prefix !== "mix"
+            || !topicPools.has(normal.pool)
+            || !topicPools.has(other.pool)
+          ) {
+            throw new Error(`Pair outside the playable language, mode, or topic: ${pair.id}`);
+          }
+          const options = alternates.get(normal.id) ?? new Set<string>();
+          options.add(pair.impostorQuestion.trim().toLowerCase());
+          alternates.set(normal.id, options);
+          if (normal.language !== "en" && other.language === "en") {
+            const shared = sharedAlternates.get(normal.id) ?? new Set<string>();
+            shared.add(other.text.trim().toLowerCase());
+            sharedAlternates.set(normal.id, shared);
+          }
+        }
+
+        const underPaired = playable
+          .filter((question) => (alternates.get(question.id)?.size ?? 0) < 2)
+          .map((question) => question.id);
+        expect(underPaired).toEqual([]);
+        const isolated = playable
+          .filter((question) => question.language !== "en" && (sharedAlternates.get(question.id)?.size ?? 0) < 2)
+          .map((question) => question.id);
+        expect(isolated).toEqual([]);
+      }
+    }
+  }
+});
+
+test("every built-in question has at least five distinct written alternatives in the full deck", () => {
+  const questions = getQuestionCatalog().questions.filter((question) => question.angle !== "community");
+  for (const language of GameLanguageSchema.options) {
+    for (const spicy of [false, true]) {
+      const playable = questions.filter((question) =>
+        (question.language === "en" || question.language === language)
+        && (spicy || !question.spicy),
+      );
+      const alternates = new Map<string, Set<string>>();
+      for (const pair of getBuiltinQuestionPairs(spicy, language)) {
+        const [, , normalId] = pair.id.split(":");
+        if (!normalId) continue;
+        const options = alternates.get(normalId) ?? new Set<string>();
+        options.add(pair.impostorQuestion.trim().toLowerCase());
+        alternates.set(normalId, options);
+      }
+      const underFive = playable
+        .filter((question) => (alternates.get(question.id)?.size ?? 0) < 5)
+        .map((question) => `${question.id} (${alternates.get(question.id)?.size ?? 0})`);
+      expect(underFive).toEqual([]);
+    }
+  }
+});
+
+test("real numeric deck cards pair across plausible scales but not between incompatible scales", () => {
+  const friendly = getBuiltinQuestionPairs(false, "en", ["everyday"]);
+  const spicy = getBuiltinQuestionPairs(true, "en", ["everyday"]);
+  const hasPair = (
+    pairs: readonly { normalQuestion: string; impostorQuestion: string }[],
+    first: string,
+    second: string,
+  ) => pairs.some((pair) =>
+    (pair.normalQuestion === first && pair.impostorQuestion === second)
+    || (pair.normalQuestion === second && pair.impostorQuestion === first),
+  );
+  const sumo = "How much does a pro sumo wrestler weigh on average (kg)?";
+  const doubleFeature = "How many minutes should a double feature last?";
+  const averageHeight = "Average height in your country (cm)?";
+  const tall = "From what height does a man count as tall (cm)?";
+  const short = "From what height is a guy considered short (cm)?";
+  const flirtingRating = "1 to 10, how good are you at flirting?";
+  const messagesRating = "On a scale of 1 to 10, how bad are you at answering messages?";
+  const lowCount = "How many cups of coffee are too many in a day?";
+
+  expect(hasPair(spicy, sumo, doubleFeature)).toBe(true);
+  expect(hasPair(spicy, sumo, averageHeight)).toBe(true);
+  expect(hasPair(spicy, tall, short)).toBe(true);
+  expect(hasPair(spicy, flirtingRating, messagesRating)).toBe(true);
+  expect(hasPair(friendly, flirtingRating, messagesRating)).toBe(false);
+  expect(hasPair(spicy, flirtingRating, lowCount)).toBe(false);
+  expect(hasPair(spicy, flirtingRating, sumo)).toBe(false);
+});
+
+test("matching keeps distinct alternatives with the same angle", () => {
+  const pairs = buildQuestionPairs([
+    { id: "same-a", pool: "animals", matchGroup: "animal", angle: "pos", text: "Best animal to have as a pet?" },
+    { id: "same-b", pool: "animals", matchGroup: "animal", angle: "pos", text: "Animal you would most like to meet?" },
+  ]);
+  expect(pairs.map((pair) => pair.id)).toEqual([
+    "mix:animals:same-a:same-b",
+    "mix:animals:same-b:same-a",
+  ]);
+});
+
+test("builtin angle class choice is weighted independently of a skewed option count", () => {
+  const { pairById, groups } = builtinAngleGroups();
+  const skewed = [...groups.entries()]
+    .filter(([, counts]) =>
+      counts.sameAngleCount > 0
+      && counts.differentAngleCount > counts.sameAngleCount,
+    )
+    .sort(([, left], [, right]) =>
+      right.differentAngleCount / right.sameAngleCount
+      - left.differentAngleCount / left.sameAngleCount,
+    )[0];
+  expect(skewed).toBeDefined();
+  const normalQuestion = skewed![0];
+  const normalGroupIndex = [...groups.keys()].indexOf(normalQuestion);
+
+  const startWithAngleDraw = (angleDraw: number): boolean => {
+    const state = makeParty();
+    startRound(state, makeContext([normalGroupIndex, angleDraw, 0]));
+    const pairId = state.usedQuestionIds.at(-1);
+    const pair = pairId ? pairById.get(pairId) : undefined;
+    if (!pair) throw new Error("Round did not record its selected question pair");
+    return Boolean(questionPairSameAngle(pair));
+  };
+
+  expect(startWithAngleDraw(0)).toBe(true);
+  expect(startWithAngleDraw(1)).toBe(false);
+});
+
+test("a builtin normal with only one available angle class still selects from that class", () => {
+  const { pairById, groups } = builtinAngleGroups();
+  const soleClass = [...groups.entries()].find(([, counts]) =>
+    (counts.sameAngleCount > 0) !== (counts.differentAngleCount > 0),
+  );
+  expect(soleClass).toBeDefined();
+  const [normalQuestion, counts] = soleClass!;
+  const normalGroupIndex = [...groups.keys()].indexOf(normalQuestion);
+  const state = makeParty();
+  startRound(state, makeContext([normalGroupIndex, 0, 0]));
+  const pairId = state.usedQuestionIds.at(-1);
+  const pair = pairId ? pairById.get(pairId) : undefined;
+  if (!pair) throw new Error("Round did not record its selected question pair");
+
+  expect(Boolean(questionPairSameAngle(pair))).toBe(counts.sameAngleCount > 0);
+});
+
+
+test("matching blocks normalized duplicate wording and same-premise pairs", () => {
+  const items: readonly QuestionPoolItem[] = [
+    { id: "balance", pool: "classic", matchGroup: "num_minutes", angle: "pos", text: "How many seconds can you balance on one foot?" },
+    { id: "balance-again", pool: "classic", matchGroup: "num_minutes", angle: "neg", text: "What's your limit for standing on one leg in seconds?" },
+    { id: "plank", pool: "classic", matchGroup: "num_minutes", angle: "weird", text: "How many seconds can you hold a plank?" },
+    { id: "duplicate-a", pool: "classic", matchGroup: "num_100_250", angle: "pos", text: "  How many people could fit in that room? " },
+    { id: "duplicate-b", pool: "classic", matchGroup: "num_100_250", angle: "neg", text: "how many people could fit in that room?" },
+    { id: "prem-a", pool: "games", matchGroup: "game_title", angle: "neg", premise: "toxic_community", text: "Game with the most toxic lobbies?" },
+    { id: "prem-b", pool: "games", matchGroup: "game_title", angle: "neg", premise: "toxic_community", text: "Game with the most toxic fanbase?" },
+    { id: "prem-c", pool: "games", matchGroup: "game_title", angle: "pos", text: "Game with the friendliest community?" },
   ];
-  expect(BUILTIN_QUESTION_PAIRS).toEqual(expected.map(([normalQuestion, impostorQuestion], index) => ({
-    id: `builtin-${String(index + 1).padStart(2, "0")}`,
-    normalQuestion,
-    impostorQuestion,
-  })));
+
+  const pairs = buildQuestionPairs(items);
+  const alternatives = pairs
+    .filter((pair) => pair.normalQuestion === items[0]!.text)
+    .map((pair) => pair.impostorQuestion);
+  expect(alternatives).toEqual([
+    "What's your limit for standing on one leg in seconds?",
+    "How many seconds can you hold a plank?",
+  ]);
+  expect(pairs.some((pair) =>
+    pair.normalQuestion.trim().toLowerCase() === pair.impostorQuestion.trim().toLowerCase(),
+  )).toBe(false);
+  expect(pairs.some((pair) =>
+    (pair.id.includes("prem-a") && pair.id.includes("prem-b")),
+  )).toBe(false);
+  expect(pairs.some((pair) =>
+    (pair.id.includes("prem-a") && pair.id.includes("prem-c")),
+  )).toBe(true);
+});
+
+test("actors match selected screen-star prompts, not movie titles or disabled-topic prompts", () => {
+  const bothTopics = getBuiltinQuestionPairs(true, "en", ["movies_tv", "friends"]);
+  const actorPairs = bothTopics.filter((pair) => pair.id.split(":")[2]?.startsWith("pop-actors-"));
+  const partnerIds = new Set(actorPairs.map((pair) => pair.id.split(":")[3]!));
+  const friendScreenStars: Readonly<Record<string, true>> = {
+    "party-person-10": true,
+    "party-person-30": true,
+    "party-person-actor-secret": true,
+    "party-person-actor-pickup": true,
+    "exp-star-01": true,
+    "exp-star-02": true,
+    "exp-star-03": true,
+    "exp-star-04": true,
+  };
+  expect(actorPairs.length).toBeGreaterThan(2);
+  expect([...partnerIds].some((id) => friendScreenStars[id] === true)).toBe(true);
+  expect([...partnerIds].every((id) => id.startsWith("pop-actors-") || friendScreenStars[id] === true)).toBe(true);
+  expect(partnerIds.has("party-person-29")).toBe(false);
+  expect(partnerIds.has("party-person-36")).toBe(false);
+
+  const includesActorFriendPair = (pairs: readonly { id: string }[]) => pairs.some((pair) => {
+    const endpoints = pair.id.split(":").slice(2);
+    return endpoints.includes("pop-actors-04") && endpoints.includes("party-person-actor-secret");
+  });
+  expect(includesActorFriendPair(bothTopics)).toBe(true);
+  expect(includesActorFriendPair(getBuiltinQuestionPairs(true, "en", ["movies_tv"]))).toBe(false);
+  expect(includesActorFriendPair(getBuiltinQuestionPairs(true, "en", ["friends"]))).toBe(false);
+});
+
+test("both funeral song prompts can face each other in ordinary music rounds", () => {
+  const sincere = "What song would you want played at your funeral?";
+  const funny = "What song would be hilarious to play at a funeral?";
+  const pairs = getBuiltinQuestionPairs(false, "en", ["music"]);
+  expect(pairs.some((pair) => pair.normalQuestion === sincere)).toBe(true);
+  expect(pairs.some((pair) => pair.normalQuestion === funny)).toBe(true);
+  expect(pairs.some((pair) =>
+    (pair.normalQuestion === sincere && pair.impostorQuestion === funny)
+    || (pair.normalQuestion === funny && pair.impostorQuestion === sincere),
+  )).toBe(true);
+});
+
+test("the approved adult counts are playable only with Spicy on", () => {
+  const normal = getBuiltinQuestionPairs(false, "en", ["everyday"]);
+  const spicy = getBuiltinQuestionPairs(true, "en", ["everyday"]);
+  for (const prompt of ["How many sex toys is too many?", "How many condoms would you pack for a weekend away?"]) {
+    expect(normal.some((pair) => pair.normalQuestion === prompt || pair.impostorQuestion === prompt)).toBe(false);
+    expect(new Set(spicy.filter((pair) => pair.normalQuestion === prompt).map((pair) => pair.impostorQuestion)).size).toBeGreaterThanOrEqual(2);
+  }
 });
 
 test("custom-only source starts a round from its saved pair", () => {
@@ -145,9 +381,9 @@ test("custom-only source without pairs fails with NO_QUESTIONS without changing 
 
 test("a deterministic round gives one player the alternate prompt without leaking secrets", () => {
   const state = makeParty();
-  startRound(state, makeContext([0, 2]));
+  startRound(state, makeContext([0, 0, 2]));
 
-  const alternate = BUILTIN_QUESTION_PAIRS[0]!.impostorQuestion;
+  const round = state.round!;
   const assignedQuestions = PLAYER_IDS.map((playerId) => {
     const snapshot = projectParty(state, playerId, new Set(PLAYER_IDS));
     expect(snapshot.round).not.toHaveProperty("impostorQuestion");
@@ -156,9 +392,8 @@ test("a deterministic round gives one player the alternate prompt without leakin
     return snapshot.round!.privateQuestion;
   });
 
-  expect(assignedQuestions.filter((question) => question === alternate)).toHaveLength(1);
-  expect(assignedQuestions.filter((question) => question === BUILTIN_QUESTION_PAIRS[0]!.normalQuestion)).toHaveLength(2);
-  expect(new Set(assignedQuestions).size).toBe(2);
+  expect(round.normalQuestion).not.toBe(round.impostorQuestion);
+  expect(assignedQuestions).toEqual([round.normalQuestion, round.normalQuestion, round.impostorQuestion]);
 });
 
 test("custom pair edits are host-only, lobby-only, trimmed, and clear the used bag", () => {
@@ -198,7 +433,7 @@ test("custom question pairs are visible only to the host in the lobby", () => {
   expect(projectParty(state, HOST_ID, new Set(PLAYER_IDS)).customQuestions).toEqual([pair]);
   expect(projectParty(state, PLAYER_IDS[1]!, new Set(PLAYER_IDS))).not.toHaveProperty("customQuestions");
 
-  startRound(state, makeContext([0, 1]));
+  startRound(state, makeContext([0, 0, 1]));
   expect(projectParty(state, HOST_ID, new Set(PLAYER_IDS))).not.toHaveProperty("customQuestions");
   expect(projectParty(state, PLAYER_IDS[1]!, new Set(PLAYER_IDS))).not.toHaveProperty("customQuestions");
 });
@@ -229,8 +464,9 @@ function readyAll(state: PartyState, context: PartyActionContext): void {
 
 test("answer submissions mark players ready and preserve answer privacy until the final submission", () => {
   const state = makeParty();
-  const context = makeContext([0, 2, 0, 1]);
+  const context = makeContext([0, 0, 2, 0, 0, 1]);
   startRound(state, context);
+  const { normalQuestion, impostorQuestion } = state.round!;
   apply(state, PLAYER_IDS[0], { type: "submit_answer", answer: "answer 1" }, context);
   apply(state, PLAYER_IDS[1], { type: "submit_answer", answer: "answer 2" }, context);
   expect(state.phase).toBe("answering");
@@ -272,7 +508,7 @@ test("answer submissions mark players ready and preserve answer privacy until th
     expect(Object.keys(round).sort()).toEqual([
       "answerDeadlineAt", "answers", "canVote", "id", "isSpicy", "matchRound", "myAnswer", "myRerollVote", "myVote", "normalQuestion", "number", "participants", "privateQuestion", "questionRevealAt", "rerollThreshold", "rerollVotes", "totalRounds", "voteDeadlineAt",
     ]);
-    expect(round.normalQuestion).toBe(BUILTIN_QUESTION_PAIRS[0]!.normalQuestion);
+    expect(round.normalQuestion).toBe(normalQuestion);
     expect(round.myVote).toBeNull();
     expect(round).not.toHaveProperty("votes");
     expect(round).not.toHaveProperty("impostorId");
@@ -302,7 +538,7 @@ test("answer submissions mark players ready and preserve answer privacy until th
       "number", "participants", "privateQuestion", "questionRevealAt", "rerollThreshold", "rerollVotes", "roundPoints", "totalRounds", "voteDeadlineAt", "votes",
     ]);
     expect(round.participants.map((participant) => participant.id)).toEqual([...PLAYER_IDS]);
-    expect(round.impostorQuestion).toBe(BUILTIN_QUESTION_PAIRS[0]!.impostorQuestion);
+    expect(round.impostorQuestion).toBe(impostorQuestion);
     expect(round.impostorId).toBe(PLAYER_IDS[2]);
     expect(round.votes).toEqual({
       [PLAYER_IDS[0]]: PLAYER_IDS[1],
@@ -329,7 +565,7 @@ test("answer submissions mark players ready and preserve answer privacy until th
 
 test("answer submission locks the answer and marks the player ready", () => {
   const state = makeParty();
-  const context = makeContext([0, 1]);
+  const context = makeContext([0, 0, 1]);
   startRound(state, context);
 
   expect(caughtPartyError(() => apply(state, PLAYER_IDS[0], { type: "set_ready", ready: true }, context)).code).toBe("NOT_READY");
@@ -505,7 +741,7 @@ test("roundCount limits match rounds and starting from lobby resets matchRound a
   const state = makeParty({
     settings: { visibility: "private", questionRevealMode: "ready", questionSource: "builtin", roundCount: 2 },
   });
-  const context = makeContext([0, 0, 1, 0, 2, 0, 3, 0]);
+  const context = makeContext(Array(12).fill(0));
   startRound(state, context);
   expect(projectParty(state, PLAYER_IDS[0], new Set(PLAYER_IDS)).round?.matchRound).toBe(1);
   expect(projectParty(state, PLAYER_IDS[0], new Set(PLAYER_IDS)).round?.totalRounds).toBe(2);
@@ -535,7 +771,7 @@ test("save_draft preserves typed answers when the answer timer expires without l
   const state = makeParty({
     settings: { visibility: "private", questionRevealMode: "ready", questionSource: "builtin", answerTimeSeconds: 30 },
   });
-  const context = makeContext([0, 0]);
+  const context = makeContext([0, 0, 0]);
   startRound(state, context);
 
   apply(state, PLAYER_IDS[0], { type: "save_draft", answer: "  draft text  " }, context);
@@ -550,7 +786,7 @@ test("save_draft preserves typed answers when the answer timer expires without l
 
 test("vote_reroll requires N-1 votes and keeps the skipped normalQuestion in usedNormalQuestions", () => {
   const state = makeParty();
-  const context = makeContext([0, 0, 1, 0]);
+  const context = makeContext([0, 0, 0, 1, 0, 0]);
   startRound(state, context);
   const firstQuestion = state.round!.normalQuestion;
 

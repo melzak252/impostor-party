@@ -30,6 +30,26 @@ bun run start
 
 Guest identity is held in an HTTP-only cookie scoped to a browser profile. Clearing that profile's cookies loses its guest session. Private rooms require an invitation; public rooms appear in discovery only while the host is connected and the room is open.
 
+## Adding built-in questions
+
+Give each short, standalone question a stable ID, a topic pool, and a required `matchGroup` that describes plausible shared answers. Match groups are based on what players could reasonably answer in common, not on exact wording or units. Use `screen_star` for actors and celebrity prompts that can accept an actor as an answer; keep broad celebrity-name prompts in `celebrity_name`.
+
+The game pairs questions with the same match group across pools. For numeric prompts, use `number_low` (~0–10), `number_mid_low` (~10–30), `number_mid_high` (~30–100), or `number_high` (~140–210) according to plausible answer ranges, not units. Treat these as editorial guides, not caps. Numeric answers remain free text, so authored numeric prompts should invite bare-number responses. Localized questions go in the same pools as shared questions: a French room, for example, draws from French originals and shared English prompts, which the game translates.
+
+Use `angle` for the prompt's intent (`pos`, `neg`, or `weird`). After a built-in normal prompt is chosen, if it has eligible partners of both kinds, the game chooses a same-angle partner one-third of the time and a different-angle partner two-thirds of the time (both other angles combined). If only one kind is available, the game uses that kind.
+
+Intentionally similar premises are meant to face each other: keep prompts with plausible shared answers in the same `matchGroup`, because small differences matter. Only exact duplicate wording after trimming and lowercasing is blocked automatically. Every question needs at least two distinct written alternatives in each topic, mode, and language where it can appear; `bun test ./tests/game.test.ts` measures this against the generated pairs for the full built-in catalog.
+
+Approved community suggestions appear in the question browser. They enter built-in rounds only after they are added to the authored catalog with a match group. Host-written pairs still play as entered.
+
+When adding a card, write a simple prompt, choose one `matchGroup`, then preview its stable ID:
+
+```sh
+bun run preview:question <card-id>
+```
+
+The preview reports the count of distinct alternative prompts for all topics and the card's own topic, with up to five deterministic examples per available mode. It shows Normal/Friendly and Spicy coverage where applicable; examples are candidate matches, not random gameplay samples. English/shared cards default to English, while localized cards default to their native locale. Override the room language with `--language <en|pl|es|de|fr>`.
+
 ## Checks
 
 ```sh

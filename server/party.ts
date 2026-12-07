@@ -512,6 +512,7 @@ export class PartyService {
   async localizeRoundQuestions(
     rawCode: string,
     roundId: string,
+    viewerId: string,
     translate: (text: string, lang: GameLanguage) => Promise<string>,
   ): Promise<PartySnapshot | null> {
     const code = normalizePartyCode(rawCode);
@@ -538,7 +539,9 @@ export class PartyService {
       this.store.saveParty(state);
       return {
         partyId: state.id,
-        snapshot: projectParty(state, state.hostId, this.connectedIds(state.id)),
+        snapshot: state.players.some((player) => player.id === viewerId)
+          ? projectParty(state, viewerId, this.connectedIds(state.id))
+          : null,
       };
     });
 
