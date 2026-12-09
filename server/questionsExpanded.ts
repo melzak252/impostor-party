@@ -37,6 +37,9 @@ export const EXPANDED_QUESTION_ITEMS: readonly QuestionPoolItem[] = [
     { id: "exp-celeb-03", angle: "weird", text: "Which celebrity is definitely three raccoons in a trench coat?" },
     { id: "exp-celeb-04", angle: "random", text: "Which celebrity would you want on your pub trivia team?" },
     { id: "exp-celeb-05", angle: "pos", text: "Which celebrity seems like they'd be the nicest in real life?" },
+    { id: "exp-celeb-06", angle: "pos", text: "Which celebrity would be the most fun seatmate on a long flight?" },
+    { id: "exp-celeb-07", angle: "weird", text: "Which celebrity would you pick for your team in a game of charades?" },
+    { id: "exp-celeb-08", angle: "random", text: "Which celebrity would you ask to name your pet?" },
   ]),
 
   ...defineCategory("venue", "spicy_scenarios", [
@@ -44,6 +47,9 @@ export const EXPANDED_QUESTION_ITEMS: readonly QuestionPoolItem[] = [
     { id: "exp-venue-02", angle: "neutral", text: "Where do you end up at 2 AM on a good night out?" },
     { id: "exp-venue-03", angle: "weird", text: "Where is the weirdest place to run into your high school teacher?" },
     { id: "exp-venue-04", angle: "random", text: "Where would you hide during a zombie outbreak in town?" },
+    { id: "exp-venue-05", angle: "neg", text: "Where would you least want to get stuck overnight?" },
+    { id: "exp-venue-06", angle: "neg", text: "Where's the worst place to take a work call?" },
+    { id: "exp-venue-07", angle: "weird", text: "Where would you go to disappear for an afternoon?" },
   ]),
 
   ...defineCategory("screen_star", "island_person", [
@@ -58,23 +64,34 @@ export const EXPANDED_QUESTION_ITEMS: readonly QuestionPoolItem[] = [
     { id: "exp-kink-02", angle: "random", text: "What kink could you easily turn into a Halloween costume?", spicy: true },
     { id: "exp-kink-03", angle: "pos", text: "What kink sounds intimidating until you actually try it?", spicy: true },
     { id: "exp-kink-04", angle: "neg", text: "What kink is an instant mood killer for you?", spicy: true },
+    { id: "exp-kink-05", angle: "neutral", text: "What kink would need the most equipment?", spicy: true },
+    { id: "exp-kink-06", angle: "weird", text: "Which kink has the funniest name?", spicy: true },
+    { id: "exp-kink-07", angle: "random", text: "What kink would make the most awkward small-talk answer?", spicy: true },
   ]),
 
   ...defineCategory("pickup_line", "spicy_confessions", [
     { id: "exp-pickup-01", angle: "pos", text: "What pickup line is so smooth it might actually work?", spicy: true },
     { id: "exp-pickup-02", angle: "neutral", text: "What's the most classic cheesy pickup line everyone knows?", spicy: true },
     { id: "exp-pickup-03", angle: "random", text: "What pickup line would you dare a friend to say to a bartender?", spicy: true },
+    { id: "exp-pickup-04", angle: "pos", text: "What's the best pun-based pickup line?", spicy: true },
+    { id: "exp-pickup-05", angle: "neutral", text: "What pickup line would work best as a text?", spicy: true },
+    { id: "exp-pickup-06", angle: "weird", text: "What pickup line is funniest after it fails?", spicy: true },
   ]),
 
   ...defineCategory("sex_position", "spicy_confessions", [
     { id: "exp-sexpos-01", angle: "neutral", text: "What sex position is everyone's reliable default?", spicy: true },
     { id: "exp-sexpos-02", angle: "weird", text: "What sex position requires way too much cardio?", spicy: true },
     { id: "exp-sexpos-03", angle: "random", text: "What sex position should come with a safety briefing?", spicy: true },
+    { id: "exp-sexpos-04", angle: "pos", text: "What's the most underrated sex position?", spicy: true },
+    { id: "exp-sexpos-05", angle: "neg", text: "What sex position is the most overrated?", spicy: true },
+    { id: "exp-sexpos-06", angle: "weird", text: "Which sex position sounds most like a yoga pose?", spicy: true },
   ]),
 
   ...defineCategory("dating_behavior", "spicy_confessions", [
     { id: "exp-datebeh-01", angle: "neutral", text: "What classic first-date move do people always overthink?", spicy: true },
-    { id: "exp-datebeh-02", angle: "random", text: "What dating-app habit screams 'I'm bored at 1 AM'?", spicy: true },
+    { id: "exp-datebeh-ex-hung-up", angle: "neg", text: "What dating behavior makes it obvious someone isn't over their ex?", spicy: true },
+    { id: "exp-datebeh-job-interview", angle: "neg", text: "What dating behavior makes a first date feel like a job interview?", spicy: true },
+    { id: "exp-datebeh-movie-creepy", angle: "weird", text: "What romantic gesture is charming in a movie but creepy in real life?", spicy: true },
   ]),
 
   ...defineCategory("num_percentage", "numbers_small", [
@@ -82,11 +99,25 @@ export const EXPANDED_QUESTION_ITEMS: readonly QuestionPoolItem[] = [
     { id: "exp-pct-02", angle: "neg", text: "What % of your weekend plans do you actually end up cancelling?" },
     { id: "exp-pct-03", angle: "pos", text: "What % of your body count would you admit to on a first date?", spicy: true },
     { id: "exp-pct-04", angle: "weird", text: "What % of your flirting is just bullying the other person?", spicy: true },
+    { id: "exp-pct-human-body-water", angle: "neutral", text: "What percentage of the human body is water?" },
+    { id: "exp-pct-phone-battery-now", angle: "neutral", text: "What percentage is your phone battery at right now?" },
+    { id: "exp-pct-monthly-pay-waste", angle: "neg", text: "What percentage of your monthly pay do you waste on stuff you don’t need?" },
+    { id: "exp-pct-monthly-pay-food", angle: "neutral", text: "What percentage of your monthly pay goes on food?" },
+    { id: "exp-pct-casino-all-in", angle: "weird", text: "What are the lowest odds (in %) you’d take to bet all your money at a casino?" },
+    { id: "exp-pct-alcohol-strong", angle: "neutral", text: "What alcohol percentage makes a drink strong?", spicy: true },
   ]),
 
   ...defineCategory("num_year", "numbers_small", [
     { id: "exp-year-01", angle: "random", text: "Which year had the best memes?" },
     { id: "exp-year-02", angle: "neg", text: "What year did you make your worst haircut decision?" },
+    { id: "exp-year-03", angle: "neutral", text: "What year did you learn to drive?" },
+    { id: "exp-year-04", angle: "pos", text: "What year had the best movies?" },
+    { id: "exp-year-05", angle: "pos", text: "What year was your favorite summer?" },
+    { id: "exp-year-06", angle: "pos", text: "What year did you get your first pet?" },
+    { id: "exp-year-07", angle: "neutral", text: "What year did you start high school?" },
+    { id: "exp-year-08", angle: "neutral", text: "What year did you get your first job?" },
+    { id: "exp-year-09", angle: "neutral", text: "What year did you move out?" },
+    { id: "exp-year-10", angle: "pos", text: "What year was your best birthday?" },
   ]),
 
   // =========================================================================
@@ -156,5 +187,17 @@ export const EXPANDED_QUESTION_ITEMS: readonly QuestionPoolItem[] = [
     { id: "exp-excuse-06", angle: "neg", text: "What's the worst excuse for not texting back for three days?" },
     { id: "exp-excuse-07", angle: "pos", text: "What's the smoothest excuse to leave a terrible party early?" },
     { id: "exp-excuse-08", angle: "weird", text: "What's a lie you told as a kid that spiraled out of control?" },
+  ]),
+  ...defineCategory("sound", "things_objects", [
+    { id: "exp-sound-01", angle: "pos", text: "What sound effect announces a brilliant idea?" },
+    { id: "exp-sound-02", angle: "weird", text: "What sound effect makes a haunted house feel haunted?" },
+    { id: "exp-sound-03", angle: "pos", text: "What short sound would you make to get someone's attention?" },
+    { id: "exp-sound-04", angle: "neg", text: "What sound effect tells you something went wrong?" },
+    { id: "exp-sound-05", angle: "weird", text: "What sound effect would sell a surprise reveal?" },
+    { id: "exp-sound-06", angle: "random", text: "What sound effect would you use for a tiny explosion?" },
+    { id: "exp-sound-07", angle: "weird", text: "What sound effect goes with a cartoon fall?" },
+    { id: "exp-sound-08", angle: "neg", text: "What sound effect would you use when something breaks?" },
+    { id: "exp-sound-bed-hot", angle: "pos", text: "What's the hottest sound in bed?", spicy: true },
+    { id: "exp-sound-bed-hate", angle: "neg", text: "What sound would you hate to hear in bed?", spicy: true },
   ]),
 ];

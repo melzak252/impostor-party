@@ -70,7 +70,6 @@ export const PL_TOPICS_TRANSLATIONS: Readonly<Record<string, string>> = {
   "What song is the most annoying earworm ever made?": "Jaka piosenka to najbardziej wkurzający kawałek, który ryje banie i nie chce wyjść z głowy?",
   "What song did you used to love but now makes you cringe?": "Jaką piosenkę kiedyś kochałeś, a teraz cię żenuje?",
   "What song would make the worst morning alarm?": "Jaka piosenka byłaby najgorszym budzikiem rano?",
-  "What song should be permanently banned from wedding receptions?": "Jaka piosenka powinna dostać dożywotniego bana na weselach?",
   "What song makes you want to leave a store immediately when it plays?": "Przy jakiej piosence masz ochotę od razu wyjść ze sklepu?",
   "What song does everyone confidently sing the wrong lyrics to?": "Do jakiej piosenki wszyscy z pełnym przekonaniem śpiewają przekręcony tekst?",
   "What song feels three times longer than it actually is?": "Jaka piosenka ciągnie się jakby trwała trzy razy dłużej niż naprawdę?",
@@ -81,7 +80,6 @@ export const PL_TOPICS_TRANSLATIONS: Readonly<Record<string, string>> = {
   "What song you secretly belt out in the shower?": "Jaką piosenkę po kryjomu drzesz pod prysznicem?",
   "What song is your biggest guilty-pleasure banger?": "Jaki kawałek to twoje największe muzyczne guilty pleasure?",
   "What song would be your walk-out song for a boxing match?": "Jaka piosenka leciałaby przy twoim wyjściu na ring bokserski?",
-  "What song would you play while dramatically cooking pasta?": "Jaką piosenkę puściłbyś, gotując makaron z pełną dramą?",
   "What song should humanity play to welcome visiting aliens?": "Jaką piosenkę ludzkość powinna puścić na powitanie kosmitów?",
   "What song would be the funniest to hear as quiet elevator music?": "Jaka piosenka brzmiałaby najśmieszniej jako cicha muzyczka w windzie?",
   "What song would be your pet's personal theme song?": "Jaka piosenka byłaby motywem przewodnim twojego zwierzaka?",
@@ -277,6 +275,14 @@ export const PL_TOPICS_TRANSLATIONS: Readonly<Record<string, string>> = {
   "What job or career would a golden retriever be surprisingly good at?": "Jaki zawód albo praca byłaby idealna dla golden retrievera?",
   "What job or career is an instant red flag on a dating profile?": "Jaki zawód albo praca to natychmiastowy red flag na profilu randkowym?",
   "What job or career would you do if you needed $10,000 by Friday?": "Jaki zawód albo pracę wziąłbyś od ręki, gdybyś potrzebował 40 tysięcy do piątku?",
+
+  // Percentage questions
+  "What percentage of the human body is water?": "Jaki procent ludzkiego ciała stanowi woda?",
+  "What percentage is your phone battery at right now?": "Jaki procent baterii ma teraz twój telefon?",
+  "What percentage of your monthly pay do you waste on stuff you don’t need?": "Jaki procent miesięcznej wypłaty wydajesz na rzeczy, których nie potrzebujesz?",
+  "What percentage of your monthly pay goes on food?": "Jaki procent miesięcznej wypłaty przeznaczasz na jedzenie?",
+  "What are the lowest odds (in %) you’d take to bet all your money at a casino?": "Jaki najniższy procent szans na wygraną zaakceptowałbyś, żeby postawić wszystkie swoje pieniądze w kasynie?",
+  "What alcohol percentage makes a drink strong?": "Ile procent alkoholu musi mieć drink, żeby był mocny?",
 
   // Classic numbers
   "How many doughnuts could you eat in one sitting?": "Ile pączków zjadłbyś za jednym razem?",

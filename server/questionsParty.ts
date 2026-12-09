@@ -399,6 +399,14 @@ export const PARTY_QUESTION_ITEMS: readonly QuestionPoolItem[] = [
     "text": "Celebrity you'd definitely sleep with?"
   },
   {
+    "id": "party-person-big-d",
+    "pool": "island_person",
+    "matchGroup": "celebrity_name",
+    "spicy": true,
+    "angle": "weird",
+    "text": "Which celebrity probably has the biggest dick?"
+  },
+  {
     "id": "party-person-41",
     "pool": "island_person",
     "matchGroup": "person_name",
@@ -876,13 +884,6 @@ export const PARTY_QUESTION_ITEMS: readonly QuestionPoolItem[] = [
     "text": "Times you've tripped over literally nothing this month?"
   },
   {
-    "id": "party-num-30",
-    "pool": "numbers_small",
-    "matchGroup": "num_micro",
-    "angle": "weird",
-    "text": "Fake arguments you rehearse in the shower weekly?"
-  },
-  {
     "id": "party-num-31",
     "pool": "numbers_small",
     "matchGroup": "num_micro",
@@ -975,13 +976,6 @@ export const PARTY_QUESTION_ITEMS: readonly QuestionPoolItem[] = [
     "text": "From what height is a guy considered short (cm)?"
   },
   {
-    "id": "party-num-47",
-    "pool": "numbers_small",
-    "matchGroup": "num_100_250",
-    "angle": "weird",
-    "text": "How tall is the average NBA player (cm)?"
-  },
-  {
     "id": "party-num-48",
     "pool": "numbers_small",
     "matchGroup": "num_teens",
@@ -1059,25 +1053,11 @@ export const PARTY_QUESTION_ITEMS: readonly QuestionPoolItem[] = [
     "text": "How many days off make a good break?"
   },
   {
-    "id": "party-num-trip-photos",
-    "pool": "numbers_small",
-    "matchGroup": "num_teens",
-    "angle": "pos",
-    "text": "How many photos would you put in a small holiday album?"
-  },
-  {
     "id": "party-num-screenshots",
     "pool": "numbers_small",
     "matchGroup": "num_micro",
     "angle": "weird",
     "text": "How many screenshots is too many to send in one chat?"
-  },
-  {
-    "id": "party-num-remote-length",
-    "pool": "numbers_small",
-    "matchGroup": "num_teens",
-    "angle": "neg",
-    "text": "How long is too long for a TV remote (cm)?"
   },
   {
     "id": "party-num-56",
@@ -1529,7 +1509,6 @@ export const PARTY_QUESTION_ITEMS: readonly QuestionPoolItem[] = [
     "id": "party-spicy-num-02",
     "pool": "spicy_numbers",
     "matchGroup": "num_scale_10",
-    "spicy": true,
     "angle": "pos",
     "text": "1 to 10, how good are you at flirting?"
   },
@@ -1577,7 +1556,6 @@ export const PARTY_QUESTION_ITEMS: readonly QuestionPoolItem[] = [
     "id": "party-spicy-num-09",
     "pool": "spicy_numbers",
     "matchGroup": "num_scale_10",
-    "spicy": true,
     "angle": "neg",
     "text": "1 to 10, how jealous do you get?"
   },
@@ -1596,14 +1574,6 @@ export const PARTY_QUESTION_ITEMS: readonly QuestionPoolItem[] = [
     "spicy": true,
     "angle": "pos",
     "text": "1 to 10, how honest are you about your body count?"
-  },
-  {
-    "id": "party-spicy-num-13",
-    "pool": "spicy_numbers",
-    "matchGroup": "num_micro",
-    "spicy": true,
-    "angle": "weird",
-    "text": "How many hours into a great first date would you go for a kiss?"
   },
   {
     "id": "party-spicy-num-14",
@@ -1625,7 +1595,6 @@ export const PARTY_QUESTION_ITEMS: readonly QuestionPoolItem[] = [
     "id": "party-spicy-num-17",
     "pool": "spicy_numbers",
     "matchGroup": "num_scale_10",
-    "spicy": true,
     "angle": "pos",
     "text": "1 to 10, how good are you at reading flirting signals?"
   },
@@ -1731,6 +1700,14 @@ export const PARTY_QUESTION_ITEMS: readonly QuestionPoolItem[] = [
     "spicy": true,
     "angle": "weird",
     "text": "How many condoms would you pack for a weekend away?"
+  },
+  {
+    "id": "party-spicy-num-body-count",
+    "pool": "spicy_numbers",
+    "matchGroup": "num_micro",
+    "spicy": true,
+    "angle": "neg",
+    "text": "What body count is too high?"
   },
   {
     "id": "party-spicy-conf-03",
@@ -1874,6 +1851,6 @@ export const PARTY_QUESTION_ITEMS: readonly QuestionPoolItem[] = [
     "matchGroup": "fictional_character",
     "spicy": true,
     "angle": "weird",
-    "text": "Which fictional character would you hook up with?"
+    "text": "Which fictional character would you sleep with?"
   }
 ];

@@ -196,16 +196,23 @@ test("real numeric deck cards pair across plausible scales but not between incom
   const tall = "From what height does a man count as tall (cm)?";
   const short = "From what height is a guy considered short (cm)?";
   const flirtingRating = "1 to 10, how good are you at flirting?";
+  const bodyCountRating = "1 to 10, how honest are you about your body count?";
   const messagesRating = "On a scale of 1 to 10, how bad are you at answering messages?";
   const lowCount = "How many cups of coffee are too many in a day?";
+  const bodyCount = "What body count is too high?";
+  const bodyCountPercentage = "What % of your body count would you admit to on a first date?";
 
   expect(hasPair(spicy, sumo, doubleFeature)).toBe(true);
   expect(hasPair(spicy, sumo, averageHeight)).toBe(true);
   expect(hasPair(spicy, tall, short)).toBe(true);
-  expect(hasPair(spicy, flirtingRating, messagesRating)).toBe(true);
-  expect(hasPair(friendly, flirtingRating, messagesRating)).toBe(false);
-  expect(hasPair(spicy, flirtingRating, lowCount)).toBe(false);
-  expect(hasPair(spicy, flirtingRating, sumo)).toBe(false);
+  expect(hasPair(friendly, flirtingRating, messagesRating)).toBe(true);
+  expect(hasPair(spicy, bodyCountRating, messagesRating)).toBe(true);
+  expect(hasPair(friendly, bodyCountRating, messagesRating)).toBe(false);
+  expect(hasPair(spicy, bodyCountRating, lowCount)).toBe(false);
+  expect(hasPair(spicy, bodyCountRating, sumo)).toBe(false);
+  expect(hasPair(spicy, bodyCount, lowCount)).toBe(true);
+  expect(hasPair(friendly, bodyCount, lowCount)).toBe(false);
+  expect(hasPair(spicy, bodyCount, bodyCountPercentage)).toBe(false);
 });
 
 test("matching keeps distinct alternatives with the same angle", () => {

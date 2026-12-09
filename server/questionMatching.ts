@@ -7,7 +7,7 @@ export type MatchGroup =
   | "ingredient" | "job" | "kink" | "movie_title" | "music_artist"
   | "num_100_250" | "num_micro" | "num_minutes" | "num_percentage" | "num_scale_10" | "num_teens" | "num_year"
   | "object" | "person_name" | "pickup_line" | "player_name" | "screen_star"
-  | "sex_position" | "song" | "sport_or_activity" | "superpower" | "time_of_day" | "tv_title" | "venue";
+  | "sex_position" | "song" | "sound" | "sport_or_activity" | "superpower" | "time_of_day" | "tv_title" | "venue";
 export type QuestionAngle = "pos" | "neg" | "neutral" | "weird" | "random";
 
 export interface QuestionPoolItem {
