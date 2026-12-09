@@ -8,6 +8,9 @@ import {
   APP_VERSION,
   CreateSuggestionBodySchema,
   GameLanguageSchema,
+  normalizeSuggestionText,
+  SUGGESTION_MAX_LENGTH,
+  SUGGESTION_MIN_LENGTH,
   SuggestionStatusSchema,
   UpdateSuggestionStatusSchema,
 } from "../shared/protocol";
@@ -264,7 +267,7 @@ export async function createApp(options: AppOptions): Promise<{ url: string; clo
   let stopping = false;
   let appOrigin = options.appOrigin ? new URL(options.appOrigin).origin : undefined;
   const allowSameHostOrigin = Boolean(options.allowSameHostOrigin);
-  const routes = process.env.NODE_ENV === "production" ? {} : { "/": index, "/join/:code": index, "/party/:code": index, "/questions": index };
+  const routes = process.env.NODE_ENV === "production" ? {} : { "/": index, "/join/:code": index, "/party/:code": index, "/questions": index, "/suggest": index };
 
   let server: Bun.Server<PartySocketIdentity>;
   try {
@@ -296,7 +299,7 @@ export async function createApp(options: AppOptions): Promise<{ url: string; clo
         if (
           process.env.NODE_ENV === "production"
           && request.method === "GET"
-          && (path === "/" || path === "/questions" || /^\/(?:join|party)\/[^/]+$/.test(path))
+          && (path === "/" || path === "/questions" || path === "/suggest" || /^\/(?:join|party)\/[^/]+$/.test(path))
         ) {
           const html = Bun.file(join(process.cwd(), "index.html"));
           if (await html.exists()) return new Response(html);
@@ -365,10 +368,10 @@ export async function createApp(options: AppOptions): Promise<{ url: string; clo
             if (body.honeypot && body.honeypot.trim().length > 0) {
               return apiResponse({ ok: true, id: "accepted" }, 201);
             }
-            const text = body.text.trim().replace(/\s+/g, " ");
+            const text = normalizeSuggestionText(body.text);
             const textLength = Array.from(text).length;
-            if (textLength < 8 || textLength > 140) {
-              throw new PartyError("VALIDATION_ERROR", 400, "Question must be between 8 and 140 characters.");
+            if (textLength < SUGGESTION_MIN_LENGTH || textLength > SUGGESTION_MAX_LENGTH) {
+              throw new PartyError("VALIDATION_ERROR", 400, `Question must be between ${SUGGESTION_MIN_LENGTH} and ${SUGGESTION_MAX_LENGTH} characters.`);
             }
             if (/https?:\/\/|www\./i.test(text)) {
               throw new PartyError("VALIDATION_ERROR", 400, "Links are not allowed in question suggestions.");

@@ -6,6 +6,7 @@ import {
   PhaseSchema,
   QuestionPairSchema,
   type ActionRequest,
+  type CreateSuggestionBody,
   type GameLanguage,
   type PartyAction,
   type PartySettings,
@@ -164,6 +165,15 @@ export async function createSession(): Promise<SessionResponse> {
   const parsed = SessionResponseSchema.safeParse(payload);
   if (!parsed.success) throw new ApiError("INTERNAL_ERROR", "The server returned an invalid guest session.", 500);
   return parsed.data;
+}
+
+const SuggestionResponseSchema = z.object({ ok: z.literal(true), id: z.string() }).strict();
+
+export async function submitQuestionSuggestion(suggestion: CreateSuggestionBody): Promise<void> {
+  const payload = await request("/api/suggestions", { method: "POST", body: JSON.stringify(suggestion) });
+  if (!SuggestionResponseSchema.safeParse(payload).success) {
+    throw new ApiError("INTERNAL_ERROR", "The server returned an invalid suggestion response.", 500);
+  }
 }
 
 export async function listParties(): Promise<PublicParty[]> {

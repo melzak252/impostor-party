@@ -189,18 +189,29 @@ export interface TranslationStrings {
     prevPage: string;
     nextPage: string;
     pageOf: (page: number, totalPages: number) => string;
-    suggestButton: string;
-    suggestTitle: string;
-    suggestPlaceholder: string;
-    suggestSpicy: string;
-    suggestSubmit: string;
-    suggestSuccess: string;
     adminButton: string;
     adminTokenPlaceholder: string;
     adminLoad: string;
     adminApprove: string;
     adminReject: string;
     adminEmpty: string;
+  };
+  suggest: {
+    title: string;
+    intro: string;
+    question: string;
+    example: string;
+    length: (min: number, max: number) => string;
+    category: string;
+    spicy: string;
+    submit: string;
+    sending: string;
+    success: string;
+    another: string;
+    invalid: string;
+    duplicate: string;
+    rateLimited: string;
+    unavailable: string;
   };
   join: {
     inviteDrop: string;
@@ -517,18 +528,29 @@ const en: TranslationStrings = {
     prevPage: "Previous",
     nextPage: "Next",
     pageOf: (page, totalPages) => `Page ${page} of ${totalPages}`,
-    suggestButton: "Suggest a question",
-    suggestTitle: "Suggestion Box",
-    suggestPlaceholder: "Write a short, clear question (8–140 chars)...",
-    suggestSpicy: "18+ Spicy",
-    suggestSubmit: "Send suggestion",
-    suggestSuccess: "Thanks! Your question was sent for review.",
     adminButton: "Moderation",
     adminTokenPlaceholder: "Admin token...",
     adminLoad: "Load queue",
     adminApprove: "Approve",
     adminReject: "Reject",
     adminEmpty: "No suggestions in this queue.",
+  },
+  suggest: {
+    title: "Suggest a question",
+    intro: "Write a question players can answer in a few words. No account or room needed.",
+    question: "Your question",
+    example: "Example: What would you bring to a picnic?",
+    length: (min, max) => `Use ${min}–${max} characters.`,
+    category: "Category",
+    spicy: "Spicy (18+, optional)",
+    submit: "Send for review",
+    sending: "Sending…",
+    success: "Your question was sent for review.",
+    another: "Suggest another question",
+    invalid: "That question couldn’t be accepted. Check its length and remove any links.",
+    duplicate: "A matching question already exists or is awaiting review. Try a different one.",
+    rateLimited: "Suggestions are temporarily limited. Your draft is still here; try again later.",
+    unavailable: "We couldn’t send your question. Your draft is still here; please try again.",
   },
   join: {
     inviteDrop: "Invite drop",
@@ -859,18 +881,29 @@ const pl: TranslationStrings = {
     prevPage: "Poprzednia",
     nextPage: "Następna",
     pageOf: (page, totalPages) => `Strona ${page} z ${totalPages}`,
-    suggestButton: "Zaproponuj pytanie",
-    suggestTitle: "Skrzynka propozycji",
-    suggestPlaceholder: "Napisz krótkie, jasne pytanie (8–140 znaków)...",
-    suggestSpicy: "18+ Pikantne",
-    suggestSubmit: "Wyślij propozycję",
-    suggestSuccess: "Dzięki! Twoje pytanie trafiło do weryfikacji.",
     adminButton: "Moderacja",
     adminTokenPlaceholder: "Token admina...",
     adminLoad: "Wczytaj",
     adminApprove: "Zatwierdź",
     adminReject: "Odrzuć",
     adminEmpty: "Brak propozycji w tej kolejce.",
+  },
+  suggest: {
+    title: "Zaproponuj pytanie",
+    intro: "Napisz pytanie, na które można odpowiedzieć w kilku słowach. Nie potrzebujesz konta ani pokoju.",
+    question: "Twoje pytanie",
+    example: "Przykład: Co zabierzesz na piknik?",
+    length: (min, max) => `Użyj od ${min} do ${max} znaków.`,
+    category: "Kategoria",
+    spicy: "Pikantne (18+, opcjonalnie)",
+    submit: "Wyślij do weryfikacji",
+    sending: "Wysyłanie…",
+    success: "Twoje pytanie zostało wysłane do weryfikacji.",
+    another: "Zaproponuj kolejne pytanie",
+    invalid: "Nie można przyjąć tego pytania. Sprawdź jego długość i usuń linki.",
+    duplicate: "Takie pytanie już istnieje lub czeka na weryfikację. Zaproponuj inne.",
+    rateLimited: "Wysyłanie propozycji jest chwilowo ograniczone. Twój tekst nie zniknął — spróbuj później.",
+    unavailable: "Nie udało się wysłać pytania. Twój tekst nie zniknął — spróbuj ponownie.",
   },
   join: {
     inviteDrop: "Zaproszenie",
@@ -1200,18 +1233,29 @@ const es: TranslationStrings = {
     prevPage: "Anterior",
     nextPage: "Siguiente",
     pageOf: (page, totalPages) => `Página ${page} de ${totalPages}`,
-    suggestButton: "Sugerir pregunta",
-    suggestTitle: "Buzón de sugerencias",
-    suggestPlaceholder: "Escribe una pregunta corta y clara (8–140 caracteres)...",
-    suggestSpicy: "18+ Picante",
-    suggestSubmit: "Enviar sugerencia",
-    suggestSuccess: "¡Gracias! Tu pregunta se envió para revisión.",
     adminButton: "Moderación",
     adminTokenPlaceholder: "Token de admin...",
     adminLoad: "Cargar",
     adminApprove: "Aprobar",
     adminReject: "Rechazar",
     adminEmpty: "No hay sugerencias en esta cola.",
+  },
+  suggest: {
+    title: "Sugerir una pregunta",
+    intro: "Escribe una pregunta que se pueda responder en pocas palabras. No necesitas una cuenta ni una sala.",
+    question: "Tu pregunta",
+    example: "Ejemplo: ¿Qué llevarías a un pícnic?",
+    length: (min, max) => `Usa entre ${min} y ${max} caracteres.`,
+    category: "Categoría",
+    spicy: "Picante (18+, opcional)",
+    submit: "Enviar para revisión",
+    sending: "Enviando…",
+    success: "Tu pregunta se ha enviado para revisión.",
+    another: "Sugerir otra pregunta",
+    invalid: "No se pudo aceptar la pregunta. Comprueba su longitud y elimina los enlaces.",
+    duplicate: "Ya existe una pregunta igual o está pendiente de revisión. Prueba con otra.",
+    rateLimited: "El envío de sugerencias está limitado temporalmente. Tu borrador sigue aquí; inténtalo más tarde.",
+    unavailable: "No se pudo enviar tu pregunta. Tu borrador sigue aquí; inténtalo de nuevo.",
   },
   join: {
     inviteDrop: "Invitación",
@@ -1541,18 +1585,29 @@ const de: TranslationStrings = {
     prevPage: "Zurück",
     nextPage: "Weiter",
     pageOf: (page, totalPages) => `Seite ${page} von ${totalPages}`,
-    suggestButton: "Frage vorschlagen",
-    suggestTitle: "Vorschlagsbox",
-    suggestPlaceholder: "Kurze, klare Frage schreiben (8–140 Zeichen)...",
-    suggestSpicy: "18+ Scharf",
-    suggestSubmit: "Vorschlag senden",
-    suggestSuccess: "Danke! Dein Vorschlag wird geprüft.",
     adminButton: "Moderation",
     adminTokenPlaceholder: "Admin-Token...",
     adminLoad: "Laden",
     adminApprove: "Freigeben",
     adminReject: "Ablehnen",
     adminEmpty: "Keine Vorschläge in dieser Liste.",
+  },
+  suggest: {
+    title: "Frage vorschlagen",
+    intro: "Schreib eine Frage, die sich mit wenigen Worten beantworten lässt. Du brauchst weder ein Konto noch einen Raum.",
+    question: "Deine Frage",
+    example: "Beispiel: Was würdest du zu einem Picknick mitbringen?",
+    length: (min, max) => `Verwende ${min}–${max} Zeichen.`,
+    category: "Kategorie",
+    spicy: "Spicy (18+, optional)",
+    submit: "Zur Prüfung senden",
+    sending: "Wird gesendet…",
+    success: "Deine Frage wurde zur Prüfung eingereicht.",
+    another: "Weitere Frage vorschlagen",
+    invalid: "Die Frage wurde nicht angenommen. Prüfe ihre Länge und entferne Links.",
+    duplicate: "Eine solche Frage gibt es bereits oder sie wartet auf Prüfung. Versuch es mit einer anderen.",
+    rateLimited: "Vorschläge sind vorübergehend begrenzt. Dein Entwurf ist noch da. Versuch es später erneut.",
+    unavailable: "Deine Frage konnte nicht gesendet werden. Dein Entwurf ist noch da. Versuch es erneut.",
   },
   join: {
     inviteDrop: "Einladung",
@@ -1882,18 +1937,29 @@ const fr: TranslationStrings = {
     prevPage: "Précédent",
     nextPage: "Suivant",
     pageOf: (page, totalPages) => `Page ${page} sur ${totalPages}`,
-    suggestButton: "Suggérer une question",
-    suggestTitle: "Boîte à suggestions",
-    suggestPlaceholder: "Écris une question courte et claire (8–140 car.)...",
-    suggestSpicy: "18+ Pimenté",
-    suggestSubmit: "Envoyer",
-    suggestSuccess: "Merci ! Ta question a été envoyée pour validation.",
     adminButton: "Modération",
     adminTokenPlaceholder: "Jeton admin...",
     adminLoad: "Charger",
     adminApprove: "Approuver",
     adminReject: "Rejeter",
     adminEmpty: "Aucune suggestion dans cette file.",
+  },
+  suggest: {
+    title: "Suggérer une question",
+    intro: "Écris une question à laquelle on peut répondre en quelques mots. Pas besoin de compte ni de salon.",
+    question: "Ta question",
+    example: "Exemple : Qu’est-ce que tu apporterais à un pique-nique ?",
+    length: (min, max) => `Utilise entre ${min} et ${max} caractères.`,
+    category: "Catégorie",
+    spicy: "Piquant (18+, facultatif)",
+    submit: "Envoyer pour validation",
+    sending: "Envoi en cours…",
+    success: "Ta question a été envoyée pour validation.",
+    another: "Suggérer une autre question",
+    invalid: "La question n’a pas été acceptée. Vérifie sa longueur et retire les liens.",
+    duplicate: "Une question identique existe déjà ou attend une validation. Essaie d’en proposer une autre.",
+    rateLimited: "L’envoi de suggestions est temporairement limité. Ton brouillon est toujours là ; réessaie plus tard.",
+    unavailable: "Impossible d’envoyer ta question. Ton brouillon est toujours là ; réessaie.",
   },
   join: {
     inviteDrop: "Invitation",

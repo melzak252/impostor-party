@@ -35,6 +35,10 @@ bun run start
 
 Guest identity is held in an HTTP-only cookie scoped to a browser profile. Clearing that profile's cookies loses its guest session. Private rooms require an invitation; public rooms appear in discovery only while the host is connected and the room is open.
 
+## Suggest a question
+
+Choose **Suggest a question** on Home or Questions, or open `/suggest` directly. No account or room is needed. Write one short question, choose its category and language, and mark it Spicy only if it is for adults. Questions are sent for review, not added directly to games.
+
 ## Adding built-in questions
 
 Give each short, standalone question a stable ID, a topic pool, and a required `matchGroup` that describes plausible shared answers. Match groups are based on what players could reasonably answer in common, not on exact wording or units. Use `screen_star` for actors and celebrity prompts that can accept an actor as an answer; keep broad celebrity-name prompts in `celebrity_name`.

@@ -101,6 +101,13 @@ export const ActionRequestBodySchema = ActionRequestSchema;
 export const SuggestionStatusSchema = z.enum(["pending", "approved", "rejected"]);
 export type SuggestionStatus = z.infer<typeof SuggestionStatusSchema>;
 
+export const SUGGESTION_MIN_LENGTH = 8;
+export const SUGGESTION_MAX_LENGTH = 140;
+
+export function normalizeSuggestionText(text: string): string {
+  return text.trim().replace(/\s+/g, " ");
+}
+
 export const CreateSuggestionBodySchema = z.object({
   topic: QuestionTopicIdSchema,
   language: GameLanguageSchema,

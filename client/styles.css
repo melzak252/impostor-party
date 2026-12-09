@@ -2449,25 +2449,56 @@ input:focus-visible, select:focus-visible, textarea:focus-visible {
   flex-wrap: wrap;
   padding: 4px 0 8px;
 }
-.suggest-form,
+.suggest-shell {
+  display: grid;
+  gap: 16px;
+}
+.suggest-card h1 {
+  font-size: clamp(2rem, 6vw, 3rem);
+  line-height: 1.1;
+}
+.suggest-card h1:focus {
+  outline: none;
+}
+.suggest-card form p {
+  margin: 0;
+}
+.suggest-card textarea {
+  resize: vertical;
+  line-height: 1.45;
+}
+.suggest-card .notice {
+  margin: 0;
+}
+.suggest-meta-row {
+  display: grid;
+  gap: 12px;
+}
+@media (min-width: 540px) {
+  .suggest-meta-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+.suggest-spicy-toggle {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  gap: 8px;
+  cursor: pointer;
+}
+.suggest-spicy-toggle input {
+  width: 20px;
+  min-height: 20px;
+  margin: 0;
+  accent-color: var(--cobalt);
+}
+.suggest-spicy-toggle input:focus-visible {
+  outline: 3px solid var(--cobalt);
+  outline-offset: 3px;
+  box-shadow: none;
+}
 .admin-panel {
   display: grid;
   gap: 10px;
 }
-.suggest-meta-row {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(140px, 1fr)) auto;
-  gap: 10px;
-  align-items: center;
-}
-.suggest-spicy-toggle {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  font-weight: 700;
-  cursor: pointer;
-}
-.suggest-input-row,
 .admin-token-row {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
@@ -2563,8 +2594,6 @@ input:focus-visible, select:focus-visible, textarea:focus-visible {
 }
 @media (max-width: 720px) {
   .questions-toolbar,
-  .suggest-meta-row,
-  .suggest-input-row,
   .admin-token-row,
   .admin-suggestion-row { grid-template-columns: minmax(0, 1fr); }
   .questions-list { grid-template-columns: minmax(0, 1fr); }

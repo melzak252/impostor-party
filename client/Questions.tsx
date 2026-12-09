@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router";
 import {
   QUESTION_TOPIC_LIST,
@@ -60,17 +60,6 @@ export function QuestionsPage() {
   const [angle, setAngle] = useState("all");
   const [spicyFilter, setSpicyFilter] = useState<"all" | "friendly" | "spicy">("all");
   const [page, setPage] = useState(1);
-
-  // Suggestion box state
-  const [suggestOpen, setSuggestOpen] = useState(false);
-  const [suggestTopic, setSuggestTopic] = useState<QuestionTopicId>("friends");
-  const [suggestLang, setSuggestLang] = useState<SupportedLanguage>(lang);
-  const [suggestSpicy, setSuggestSpicy] = useState(false);
-  const [suggestText, setSuggestText] = useState("");
-  const [suggestHoneypot, setSuggestHoneypot] = useState("");
-  const [suggestBusy, setSuggestBusy] = useState(false);
-  const [suggestError, setSuggestError] = useState<string | null>(null);
-  const [suggestSuccess, setSuggestSuccess] = useState(false);
 
   // Admin moderation state
   const [adminOpen, setAdminOpen] = useState(false);
@@ -145,10 +134,6 @@ export function QuestionsPage() {
       // Ignore transient errors
     }
   }, []);
-
-  useEffect(() => {
-    setSuggestLang(lang);
-  }, [lang]);
 
   const languages = useMemo(() => {
     if (!data) return [];
@@ -225,34 +210,6 @@ export function QuestionsPage() {
     setPool("all");
   };
 
-  const handleSuggestSubmit = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    if (suggestBusy) return;
-    setSuggestBusy(true);
-    setSuggestError(null);
-    setSuggestSuccess(false);
-    try {
-      const res = await fetch("/api/suggestions", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          topic: suggestTopic,
-          language: suggestLang,
-          spicy: suggestSpicy,
-          text: suggestText,
-          honeypot: suggestHoneypot,
-        }),
-      });
-      if (!res.ok) throw new Error(await readApiError(res));
-      setSuggestText("");
-      setSuggestSuccess(true);
-    } catch (err: unknown) {
-      setSuggestError(err instanceof Error ? err.message : "Failed to submit suggestion");
-    } finally {
-      setSuggestBusy(false);
-    }
-  };
-
   const loadAdminQueue = useCallback(async (tokenOverride?: string, statusOverride?: "all" | SuggestionStatus) => {
     const token = (tokenOverride ?? adminToken).trim();
     const filter = statusOverride ?? adminFilter;
@@ -306,17 +263,7 @@ export function QuestionsPage() {
           <span>{t.common.brand}</span>
         </Link>
         <div style={{ display: "flex", alignItems: "center", gap: "10px", flexWrap: "wrap", justifyContent: "flex-end" }}>
-          <button
-            type="button"
-            className="primary header-questions-btn"
-            onClick={() => {
-              setSuggestOpen((open) => !open);
-              setSuggestSuccess(false);
-              setSuggestError(null);
-            }}
-          >
-            {t.questions.suggestButton}
-          </button>
+          <Link to="/suggest" className="primary link-button header-questions-btn">{t.suggest.title}</Link>
           <select
             aria-label="Language"
             value={lang}
@@ -331,79 +278,6 @@ export function QuestionsPage() {
           <Link to="/" className="secondary link-button header-questions-btn">{t.questions.backToHome}</Link>
         </div>
       </header>
-
-      {suggestOpen && (
-        <section className="card suggest-card">
-          <div className="section-heading">
-            <div>
-              <p className="eyebrow">{t.questions.suggestButton}</p>
-              <h2>{t.questions.suggestTitle}</h2>
-            </div>
-            <button type="button" className="quiet-button" onClick={() => setSuggestOpen(false)}>
-              {t.common.dismiss}
-            </button>
-          </div>
-          <form className="suggest-form" onSubmit={(e) => void handleSuggestSubmit(e)}>
-            <div className="suggest-meta-row">
-              <select
-                aria-label={t.questions.topicsHeading}
-                value={suggestTopic}
-                onChange={(e) => setSuggestTopic(e.target.value as QuestionTopicId)}
-              >
-                {QUESTION_TOPIC_LIST.map((entry) => (
-                  <option key={entry.id} value={entry.id}>
-                    {t.lobby.topics[entry.id]}
-                  </option>
-                ))}
-              </select>
-              <select
-                aria-label="Language"
-                value={suggestLang}
-                onChange={(e) => setSuggestLang(e.target.value as SupportedLanguage)}
-              >
-                {LANGUAGE_OPTIONS.map((option) => (
-                  <option key={option.code} value={option.code}>
-                    {option.label}
-                  </option>
-                ))}
-              </select>
-              <label className="suggest-spicy-toggle">
-                <input
-                  type="checkbox"
-                  checked={suggestSpicy}
-                  onChange={(e) => setSuggestSpicy(e.target.checked)}
-                />
-                <span>{t.questions.suggestSpicy}</span>
-              </label>
-            </div>
-            <input
-              type="text"
-              className="sr-only-honeypot"
-              tabIndex={-1}
-              autoComplete="off"
-              aria-hidden="true"
-              value={suggestHoneypot}
-              onChange={(e) => setSuggestHoneypot(e.target.value)}
-            />
-            <div className="suggest-input-row">
-              <input
-                type="text"
-                minLength={8}
-                maxLength={140}
-                required
-                placeholder={t.questions.suggestPlaceholder}
-                value={suggestText}
-                onChange={(e) => setSuggestText(e.target.value)}
-              />
-              <button type="submit" className="primary" disabled={suggestBusy}>
-                {t.questions.suggestSubmit}
-              </button>
-            </div>
-            {suggestError && <p className="error-copy" role="alert">{suggestError}</p>}
-            {suggestSuccess && <p className="notice" role="status">{t.questions.suggestSuccess}</p>}
-          </form>
-        </section>
-      )}
 
       <section className="card">
         <div className="section-heading">

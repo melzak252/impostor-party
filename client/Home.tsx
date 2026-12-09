@@ -246,6 +246,7 @@ export function Home() {
           <p className="eyebrow">{t.home.heroEyebrow}</p>
           <h1>{t.home.heroTitleLine1}<br /><span>{t.home.heroTitleLine2}</span></h1>
           <p>{t.home.heroBody}</p>
+          <Link to="/suggest" className="secondary link-button">{t.suggest.title}</Link>
           <div className="hero-facts">
             <span><strong>3–6</strong> {t.home.factHomies}</span>
             <span><strong>1</strong> {t.home.factOddPrompt}</span>
