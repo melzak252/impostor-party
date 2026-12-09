@@ -145,6 +145,10 @@ function playerDeparture(state: PartyState, playerId: string, now: number, updat
   if (!player) throw new Error("Cannot remove a player who is not in the party");
 
   state.players = state.players.filter((candidate) => candidate.id !== playerId);
+  if (state.phase === "results" && state.round) {
+    // A real membership change clears consent so leaving cannot silently start a round; reconnects preserve it.
+    state.round.nextRoundVoterIds = [];
+  }
   if (ACTIVE_ROUND_PHASES.has(state.phase)) {
     state.phase = "lobby";
     state.round = null;
@@ -466,6 +470,7 @@ export class PartyService {
         if (state.phase !== "lobby") throw apiError("FORBIDDEN", 403, "Settings can only be changed in the lobby.");
         const topicsChanged = JSON.stringify(state.settings.enabledTopics ?? null) !== JSON.stringify(action.settings.enabledTopics ?? null);
         const settingsChanged = state.settings.visibility !== action.settings.visibility
+          || (state.settings.playMode ?? "online") !== (action.settings.playMode ?? "online")
           || state.settings.questionRevealMode !== action.settings.questionRevealMode
           || state.settings.questionSource !== action.settings.questionSource
           || (state.settings.spicyMode ?? false) !== (action.settings.spicyMode ?? false)

@@ -833,6 +833,7 @@ input:focus-visible, select:focus-visible, textarea:focus-visible {
 
 .round-party-bar { flex: 0 0 auto; min-height: 44px; padding-bottom: 8px; }
 .round-party-bar .brand { font-size: 1.15rem; }
+.round-party-controls { display: flex; align-items: center; gap: 10px; }
 
 .party-shell.lobby-app-shell {
   height: 100svh;
@@ -1574,6 +1575,47 @@ input:focus-visible, select:focus-visible, textarea:focus-visible {
 .round-stage-answering .round-progress-note { grid-row: 4; grid-column: 1 / -1; }
 .round-stage-answering .round-actions { grid-row: 5; }
 
+.round-stage.round-stage-same-room-answers {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto minmax(min-content, 1fr) auto;
+  overflow: auto;
+}
+.round-stage-same-room-answers .round-heading-card { overflow-wrap: anywhere; }
+.same-room-answer-card {
+  display: grid;
+  grid-column: 1 / -1;
+  align-self: center;
+  justify-self: center;
+  justify-items: center;
+  gap: 12px;
+  width: min(100%, 42rem);
+  margin: 0;
+  padding: clamp(16px, 5vw, 36px);
+  text-align: center;
+}
+.same-room-answer-card h2,
+.same-room-answer-guide,
+.same-room-answer-value { margin: 0; }
+.same-room-answer-guide { max-width: 46ch; }
+.same-room-answer-value {
+  width: 100%;
+  padding: 14px;
+  border: 2px solid var(--ink);
+  border-radius: 14px;
+  background: var(--paper-warm);
+  font-family: var(--font-display);
+  font-size: clamp(1.65rem, 5vw, 3.25rem);
+  font-weight: 700;
+  line-height: 1.15;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.same-room-answer-toggle {
+  max-width: 100%;
+  min-height: 48px;
+}
+.same-room-answer-toggle:focus-visible { outline-color: var(--ink); }
+
 /* Group Question & Answer Reveal */
 .round-question-card {
   display: flex;
@@ -2199,7 +2241,9 @@ input:focus-visible, select:focus-visible, textarea:focus-visible {
   .lobby-actions > button { min-width: 0; flex: 1; }
   .party-shell > .page-footer { padding-top: 8px; }
   .round-app-shell { gap: 10px; }
+  .round-party-bar, .round-party-controls { flex-wrap: wrap; gap: 8px; }
   .round-stage { display: flex; flex: 0 0 auto; flex-direction: column; gap: 12px; overflow: visible; }
+  .round-stage.round-stage-same-room-answers { overflow: visible; }
   .round-heading-card { min-height: 48px; }
   .round-stage-answering .round-progress-strip { grid-template-columns: minmax(0, 1fr); }
   .round-progress-strip .player-face,

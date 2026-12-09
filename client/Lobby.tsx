@@ -398,6 +398,7 @@ function SettingsPanel({
   const [settingsView, setSettingsView] = useState<"general" | "advanced">("general");
   const [draftTopics, setDraftTopics] = useState<QuestionTopicId[] | null>(null);
   const t = getStrings(lang);
+  const playMode = settings.playMode ?? "online";
   const currentGameLanguage = (settings as PartySettingsWithLanguage).language ?? "en";
   const rawEnabledTopics = (settings as PartySettingsWithLanguage).enabledTopics;
   const savedTopics: QuestionTopicId[] =
@@ -497,6 +498,29 @@ function SettingsPanel({
 
           <div className="setting-tile">
             <div className="setting-tile-header">
+              <strong>{t.lobby.playMode}</strong>
+              <span className="setting-description">
+                {playMode === "same_room" ? t.lobby.sameRoomDesc : t.lobby.onlinePlayDesc}
+              </span>
+            </div>
+            <div className="pill-group" role="group" aria-label={t.lobby.playMode}>
+              {(["online", "same_room"] as const).map((mode) => (
+                <button
+                  key={mode}
+                  type="button"
+                  className={`pill-option${playMode === mode ? " is-active" : ""}`}
+                  aria-pressed={playMode === mode}
+                  disabled={!isHost || !connected || busy}
+                  onClick={() => update({ playMode: mode })}
+                >
+                  {mode === "same_room" ? t.lobby.sameRoom : t.common.online}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="setting-tile">
+            <div className="setting-tile-header">
               <strong>{t.lobby.answerTime}</strong>
               <span className="setting-description">{t.lobby.answerTimeDesc}</span>
             </div>
@@ -545,29 +569,31 @@ function SettingsPanel({
             </div>
           </div>
 
-          <div className="setting-tile">
-            <div className="setting-tile-header">
-              <strong>{t.lobby.questionReveal}</strong>
-              <span className="setting-description">{t.lobby.questionRevealDesc}</span>
+          {playMode === "online" && (
+            <div className="setting-tile">
+              <div className="setting-tile-header">
+                <strong>{t.lobby.questionReveal}</strong>
+                <span className="setting-description">{t.lobby.questionRevealDesc}</span>
+              </div>
+              <div className="pill-group" role="group" aria-label={t.lobby.questionRevealAria}>
+                {(["ready", "auto"] as const).map((mode) => {
+                  const active = settings.questionRevealMode === mode;
+                  return (
+                    <button
+                      key={mode}
+                      type="button"
+                      className={`pill-option${active ? " is-active" : ""}`}
+                      aria-pressed={active}
+                      disabled={!isHost || !connected || busy}
+                      onClick={() => update({ questionRevealMode: mode })}
+                    >
+                      {mode === "ready" ? t.lobby.everyoneReady : t.lobby.after8Seconds}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
-            <div className="pill-group" role="group" aria-label={t.lobby.questionRevealAria}>
-              {(["ready", "auto"] as const).map((mode) => {
-                const active = settings.questionRevealMode === mode;
-                return (
-                  <button
-                    key={mode}
-                    type="button"
-                    className={`pill-option${active ? " is-active" : ""}`}
-                    aria-pressed={active}
-                    disabled={!isHost || !connected || busy}
-                    onClick={() => update({ questionRevealMode: mode })}
-                  >
-                    {mode === "ready" ? t.lobby.everyoneReady : t.lobby.after8Seconds}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
+          )}
 
           <div className="setting-tile">
             <div className="setting-tile-header">
@@ -837,7 +863,7 @@ function LobbyView({
             <span className="brand-mark" aria-hidden="true" />
             <span>{t.common.brand}</span>
           </Link>
-          <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
+          <div className="round-party-controls">
             <VoiceToggle />
             <LanguageSelect />
             <ConnectionStatus connected={connected} removed={Boolean(removedReason)} />

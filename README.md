@@ -4,6 +4,11 @@ A real-time party game for 3–6 players. Everyone answers a private prompt; one
 
 The bright card-table interface keeps player identities and answers front and center, with sequential answer reveals. It adapts to mobile and respects reduced-motion preferences.
 
+- **Online** (default): Compare answers on your screen before voting.
+- **Same Room**: The host selects this mode in the lobby and plays too. Everyone joins from their own device using the usual invite link or room code. After submitting, tap **Show my answer** to share it in person, then tap **Ready to vote** when you're done talking. The game waits for everyone before showing the real question and opening the vote. Other players' answers stay off your screen until the results recap.
+
+In either mode, more than half the players must vote to reroll a question. After results, everyone must vote to start the next round. Tap either vote button again to take back your vote before the group reaches the required count. The host can still return the room to the lobby from results.
+
 ## Run locally
 
 Requires Bun 1.3 or newer.

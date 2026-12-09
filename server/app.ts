@@ -523,9 +523,8 @@ export async function createApp(options: AppOptions): Promise<{ url: string; clo
                 && result.snapshot.round
                 && (result.snapshot.settings.language ?? "en") !== "en"
                 && (body.action.type === "start_round"
-                  || body.action.type === "next_round"
-                  || body.action.type === "skip_round"
-                  || (body.action.type === "vote_reroll" && result.snapshot.round.id !== body.roundId))
+                  || ((body.action.type === "next_round" || body.action.type === "vote_reroll")
+                    && result.snapshot.round.id !== body.roundId))
               ) {
                 const localized = await parties.localizeRoundQuestions(code, result.snapshot.round.id, result.snapshot.selfId, translateText);
                 if (localized) return apiResponse({ snapshot: localized });
@@ -576,7 +575,7 @@ export async function createApp(options: AppOptions): Promise<{ url: string; clo
                 let action: unknown = null;
                 if (snap.phase === "answering" && !me.hasAnswered) {
                   action = { type: "submit_answer", answer: botAnswers[(i + snap.round.number) % botAnswers.length]! };
-                } else if (snap.phase === "answers" && snap.settings?.questionRevealMode === "ready" && !me.isReady) {
+                } else if (snap.phase === "answers" && (snap.settings?.playMode === "same_room" || snap.settings?.questionRevealMode === "ready") && !me.isReady) {
                   action = { type: "set_ready", ready: true };
                 } else if (snap.phase === "question" && !me.isReady) {
                   action = { type: "set_ready", ready: true };

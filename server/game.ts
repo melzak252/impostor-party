@@ -101,9 +101,13 @@ function choosePairForNormalGroup(
   return selectRotatedPair(group, state, context, sameAngle, group.length);
 }
 
-function startRound(state: PartyState, context: PartyActionContext, mode: "start" | "next" | "skip" = "start"): void {
-  if (state.players.length < 3 || state.players.length > 6 || state.players.some((player) => !context.connectedIds.has(player.id))) {
-    throw new PartyError("NOT_READY", 409, "At least three players must be connected before the host can start a round.");
+function startRound(state: PartyState, context: PartyActionContext, mode: "start" | "next" | "reroll" = "start"): void {
+  if (
+    state.players.length < 3
+    || state.players.length > 6
+    || (mode !== "reroll" && state.players.some((player) => !context.connectedIds.has(player.id)))
+  ) {
+    throw new PartyError("NOT_READY", 409, "At least three players must be connected to start a round.");
   }
 
   const availableQuestions = eligibleQuestions(state);
@@ -187,6 +191,7 @@ function startRound(state: PartyState, context: PartyActionContext, mode: "start
     answers: {},
     readyPlayerIds: [],
     rerollVoterIds: [],
+    nextRoundVoterIds: [],
     votes: {},
     answerDeadlineAt,
     questionRevealAt: null,
@@ -214,8 +219,12 @@ function currentRound(state: PartyState, actorId: string): RoundState {
 const ANSWER_REVEAL_STEP_MS = 2_000;
 const AUTO_QUESTION_REVEAL_DELAY_MS = 2_000;
 
+function usesAutomaticQuestionReveal(state: PartyState): boolean {
+  return state.settings.playMode !== "same_room" && state.settings.questionRevealMode === "auto";
+}
+
 function autoQuestionRevealAt(state: PartyState, round: RoundState, now: number): number | null {
-  if (state.settings.questionRevealMode !== "auto") return null;
+  if (!usesAutomaticQuestionReveal(state)) return null;
   return now + round.participants.length * ANSWER_REVEAL_STEP_MS + AUTO_QUESTION_REVEAL_DELAY_MS;
 }
 
@@ -258,7 +267,7 @@ function setReady(state: PartyState, actorId: string, ready: boolean, context: P
     }
     return;
   }
-  if (state.phase === "answers" && state.settings.questionRevealMode !== "ready") {
+  if (state.phase === "answers" && usesAutomaticQuestionReveal(state)) {
     throw forbidden("The question is revealed automatically in this phase.");
   }
   if (state.phase !== "answers" && state.phase !== "question") {
@@ -396,16 +405,27 @@ export function applyGameAction(
       requireLobbyHost(state, actorId);
       startRound(state, context, "start");
       return;
-    case "skip_round":
-      if (state.phase === "lobby" || !state.round) throw forbidden("There is no active round to skip.");
-      if (actorId !== state.hostId) throw forbidden("Only the host can skip or reroll the round.");
-      startRound(state, context, "skip");
+    case "next_round": {
+      const round = state.round;
+      if (state.phase !== "results" || !round) throw forbidden("A next round can only start after results.");
+      if ((round.matchRound ?? 1) >= (state.settings.roundCount ?? 5)) {
+        throw forbidden("All rounds in this match are complete. Return to the lobby to play again.");
+      }
+
+      const voterIds = round.nextRoundVoterIds ?? [];
+      if (voterIds.includes(actorId)) {
+        round.nextRoundVoterIds = voterIds.filter((playerId) => playerId !== actorId);
+        return;
+      }
+
+      const nextVoterIds = [...voterIds, actorId];
+      if (state.players.every((player) => nextVoterIds.includes(player.id))) {
+        startRound(state, context, "next");
+        return;
+      }
+      round.nextRoundVoterIds = nextVoterIds;
       return;
-    case "next_round":
-      if (state.phase !== "results") throw forbidden("A next round can only start after results.");
-      if (actorId !== state.hostId) throw forbidden("Only the host can start the next round.");
-      startRound(state, context, "next");
-      return;
+    }
     case "submit_answer":
       submitAnswer(state, actorId, action.answer, context);
       return;
@@ -421,13 +441,16 @@ export function applyGameAction(
       const voters = round.rerollVoterIds ?? [];
       if (voters.includes(actorId)) {
         round.rerollVoterIds = voters.filter((id) => id !== actorId);
-      } else {
-        round.rerollVoterIds = [...voters, actorId];
+        return;
       }
-      const threshold = Math.max(1, round.participants.length - 1);
-      if (round.rerollVoterIds.length >= threshold) {
-        startRound(state, context, "skip");
+
+      const nextVoters = [...voters, actorId];
+      const threshold = Math.floor(round.participants.length / 2) + 1;
+      if (nextVoters.length >= threshold) {
+        startRound(state, context, "reroll");
+        return;
       }
+      round.rerollVoterIds = nextVoters;
       return;
     }
     case "vote":
@@ -461,7 +484,7 @@ export function advanceGameDeadline(state: PartyState, context: PartyActionConte
     state.round.questionRevealAt = autoQuestionRevealAt(state, state.round, context.now);
     return true;
   }
-  if (state.phase === "answers" && state.settings.questionRevealMode === "auto") {
+  if (state.phase === "answers" && usesAutomaticQuestionReveal(state)) {
     const revealAt = state.round.questionRevealAt;
     if (revealAt === null || context.now < revealAt) return false;
     state.round.readyPlayerIds = [];

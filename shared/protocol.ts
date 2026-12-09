@@ -40,6 +40,7 @@ export const QUESTION_TOPIC_LIST: ReadonlyArray<{ id: QuestionTopicId; pools: re
 ];
 export const PartySettingsSchema = z.object({
   visibility: z.enum(["private", "public"]),
+  playMode: z.enum(["online", "same_room"]).optional(),
   questionRevealMode: z.enum(["ready", "auto"]),
   questionSource: z.enum(["builtin", "custom", "mixed"]),
   spicyMode: z.boolean().optional(),
@@ -69,7 +70,6 @@ const actionSchemas = [
   z.object({ type: z.literal("edit_question"), questionId: z.string().uuid(), normalQuestion: z.string(), impostorQuestion: z.string() }).strict(),
   z.object({ type: z.literal("delete_question"), questionId: z.string().uuid() }).strict(),
   z.object({ type: z.literal("start_round") }).strict(),
-  z.object({ type: z.literal("skip_round") }).strict(),
   z.object({ type: z.literal("next_round") }).strict(),
   z.object({ type: z.literal("submit_answer"), answer: z.string() }).strict(),
   z.object({ type: z.literal("save_draft"), answer: z.string() }).strict(),
@@ -87,6 +87,7 @@ export interface RoundSnapshot {
   id: string; number: number; matchRound: number; totalRounds: number; isSpicy: boolean; canVote: boolean; participants: Array<{ id: string; name: string; colorId: ColorId }>;
   privateQuestion: string; myAnswer: string | null; myVote: string | null; answerDeadlineAt: number | null; questionRevealAt: number | null; voteDeadlineAt: number | null;
   rerollVotes: number; rerollThreshold: number; myRerollVote: boolean;
+  nextRoundVotes: number; nextRoundThreshold: number; myNextRoundVote: boolean;
   answers?: Record<string, string>; normalQuestion?: string; impostorQuestion?: string; impostorId?: string; votes?: Record<string, string>;
   roundPoints?: Record<string, number>;
 }

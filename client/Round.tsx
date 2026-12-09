@@ -98,6 +98,7 @@ function AnswerList({
   round,
   selfId,
   hostId,
+  showAnswers = true,
   reveal = false,
   revealedCount = 0,
   revealStepRemainder = 0,
@@ -111,6 +112,7 @@ function AnswerList({
   round: ActiveRound;
   selfId: string;
   hostId: string;
+  showAnswers?: boolean;
   reveal?: boolean;
   revealedCount?: number;
   revealStepRemainder?: number;
@@ -151,7 +153,9 @@ function AnswerList({
               </span>
               {isImpostor && <span className="impostor-badge">{t.round.impostorBadge}</span>}
             </span>
-            <FittedAnswerText text={round.answers?.[participant.id] ?? t.round.answerUnavailable} />
+            {showAnswers && (
+              <FittedAnswerText text={round.answers?.[participant.id] ?? t.round.answerUnavailable} />
+            )}
             {status && <span className="round-answer-status">{status}</span>}
           </>
         );
@@ -289,6 +293,31 @@ function QuestionCard({
   );
 }
 
+function OwnAnswerCard({ answer }: { answer: string | null }) {
+  const [lang] = useLanguage();
+  const t = getStrings(lang);
+  const [shown, setShown] = useState(false);
+
+  return (
+    <section className="card same-room-answer-card" aria-labelledby="own-answer-title">
+      <h2 id="own-answer-title">{t.round.yourAnswer}</h2>
+      <p className="same-room-answer-guide">{t.round.sameRoomAnswerGuide}</p>
+      <button
+        className="primary same-room-answer-toggle"
+        type="button"
+        aria-expanded={shown}
+        aria-controls="own-answer-value"
+        onClick={() => setShown((value) => !value)}
+      >
+        {shown ? t.round.hideMyAnswer : t.round.showMyAnswer}
+      </button>
+      <p className="same-room-answer-value" id="own-answer-value" hidden={!shown}>
+        {shown ? answer ?? t.round.answerUnavailable : null}
+      </p>
+    </section>
+  );
+}
+
 export function Round({
   snapshot,
   connected,
@@ -307,6 +336,8 @@ export function Round({
   const [ttsEnabled] = useTtsEnabled();
   const lastSpokenKeyRef = useRef<string | null>(null);
   const round = snapshot.round;
+  const sameRoom = snapshot.settings.playMode === "same_room";
+  const autoQuestionReveal = !sameRoom && snapshot.settings.questionRevealMode === "auto";
   const speechLang = snapshot.settings.language ?? lang;
   const [answerState, setAnswerState] = useState(() => ({
     roundId: round?.id ?? null,
@@ -344,7 +375,7 @@ export function Round({
   useEffect(() => {
     const answerDeadline = snapshot.phase === "answering" ? round?.answerDeadlineAt : null;
     const revealAt =
-      snapshot.phase === "answers" && snapshot.settings.questionRevealMode === "auto"
+      snapshot.phase === "answers" && autoQuestionReveal
         ? round?.questionRevealAt
         : null;
     const voteDeadline = snapshot.phase === "voting" ? round?.voteDeadlineAt : null;
@@ -356,7 +387,7 @@ export function Round({
     updateCountdown();
     const timer = window.setInterval(updateCountdown, 1_000);
     return () => window.clearInterval(timer);
-  }, [round?.id, round?.answerDeadlineAt, round?.questionRevealAt, round?.voteDeadlineAt, snapshot.phase, snapshot.settings.questionRevealMode]);
+  }, [autoQuestionReveal, round?.id, round?.answerDeadlineAt, round?.questionRevealAt, round?.voteDeadlineAt, snapshot.phase]);
 
   useEffect(() => {
     if (!round || snapshot.phase !== "answering") {
@@ -377,6 +408,7 @@ export function Round({
   }, [round?.id, snapshot.phase]);
 
   useEffect(() => {
+    if (sameRoom) return;
     if (!round || snapshot.phase !== "answers") {
       setAnswerReveal({ roundId: round?.id ?? null, count: 0, stepRemainder: 0 });
       return;
@@ -398,7 +430,7 @@ export function Round({
       if (count >= total) window.clearInterval(timer);
     }, 1_000);
     return () => window.clearInterval(timer);
-  }, [round?.id, round?.participants.length, snapshot.phase]);
+  }, [round?.id, round?.participants.length, sameRoom, snapshot.phase]);
 
   useEffect(() => {
     if (!ttsEnabled) {
@@ -414,6 +446,7 @@ export function Round({
     if (!ttsEnabled || !round) return;
 
     if (
+      !sameRoom &&
       snapshot.phase === "answers" &&
       answerReveal.roundId === round.id &&
       answerReveal.count > 0
@@ -445,6 +478,7 @@ export function Round({
     answerReveal.count,
     answerReveal.roundId,
     round,
+    sameRoom,
     snapshot.phase,
     speechLang,
     ttsEnabled,
@@ -486,13 +520,14 @@ export function Round({
     snapshot.phase === "results"
       ? Object.keys(round.votes ?? {}).length
       : roster.filter((participant) => playerById.get(participant.id)?.hasVoted).length;
+  const sharingInPerson = sameRoom && snapshot.phase === "answers";
   const isReady = me?.isReady ?? false;
   const answerSeconds =
     round.answerDeadlineAt === null || round.answerDeadlineAt === undefined
       ? null
       : Math.max(0, Math.ceil((round.answerDeadlineAt - countdownNow) / 1_000));
   const revealSeconds =
-    round.questionRevealAt === null
+    !autoQuestionReveal || round.questionRevealAt === null
       ? null
       : Math.max(0, Math.ceil((round.questionRevealAt - countdownNow) / 1_000));
   const voteSeconds =
@@ -542,7 +577,7 @@ export function Round({
         ? `${t.round.lockedInProgress(answeredCount, roster.length)} · ${t.round.answerTimerLeft(answerSeconds)}`
         : t.round.lockedInProgress(answeredCount, roster.length)
       : snapshot.phase === "answers"
-        ? snapshot.settings.questionRevealMode === "auto"
+        ? autoQuestionReveal
           ? revealSeconds === null
             ? t.round.lockedInProgress(answeredCount, roster.length)
             : t.round.questionInProgress(revealSeconds)
@@ -552,12 +587,12 @@ export function Round({
           : voteSeconds !== null
             ? t.round.votesLockIn(voteSeconds)
             : t.round.votedProgress(votedCount, totalVoters);
-  const readinessLabel = snapshot.phase === "answers" ? t.round.revealQuestion : t.round.readyToVote;
+  const readinessLabel = sharingInPerson ? t.round.readyToVote : t.round.revealQuestion;
 
   const lastRevealSoundRef = useRef<string | null>(null);
   useEffect(() => {
     if (!round) return;
-    if (snapshot.phase === "answers" && answerReveal.roundId === round.id && answerReveal.count > 0) {
+    if (!sameRoom && snapshot.phase === "answers" && answerReveal.roundId === round.id && answerReveal.count > 0) {
       const key = `${round.id}:flip:${answerReveal.count}`;
       if (lastRevealSoundRef.current !== key) {
         lastRevealSoundRef.current = key;
@@ -572,7 +607,7 @@ export function Round({
         playCardFlipSound();
       }
     }
-  }, [answerReveal.count, answerReveal.roundId, round, snapshot.phase]);
+  }, [answerReveal.count, answerReveal.roundId, round, sameRoom, snapshot.phase]);
 
   const submitAnswer = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -603,7 +638,7 @@ export function Round({
   );
 
   const isBoardPhase =
-    snapshot.phase === "answers" ||
+    (snapshot.phase === "answers" && !sameRoom) ||
     snapshot.phase === "question" ||
     snapshot.phase === "voting" ||
     snapshot.phase === "results";
@@ -634,7 +669,7 @@ export function Round({
     return maxVotes > 0 && (totals.get(impostor.id) ?? 0) === maxVotes;
   })();
 
-  const phaseName = t.round.phases[snapshot.phase];
+  const phaseName = sharingInPerson ? t.round.sameRoomShareAnswers : t.round.phases[snapshot.phase];
   const boardEyebrow =
     snapshot.phase === "answers"
       ? t.round.eyebrowAnswers
@@ -651,7 +686,7 @@ export function Round({
         : t.round.titleDefault;
 
   return (
-    <div className={`round-stage round-stage-${snapshot.phase}`}>
+    <div className={`round-stage round-stage-${snapshot.phase}${sharingInPerson ? " round-stage-same-room-answers" : ""}`}>
       <section className="card round-heading-card">
         <div>
           <p className="eyebrow">
@@ -786,6 +821,8 @@ export function Round({
         </p>
       )}
 
+      {sharingInPerson && <OwnAnswerCard key={`${snapshot.code}:${round.id}`} answer={round.myAnswer} />}
+
       {isBoardPhase && (
         <div className="round-board-layout">
           <div className="round-question-column">
@@ -826,7 +863,7 @@ export function Round({
                 round={round}
                 revealed={snapshot.phase !== "answers"}
                 countdownLabel={
-                  snapshot.phase === "answers" && snapshot.settings.questionRevealMode === "auto"
+                  snapshot.phase === "answers" && autoQuestionReveal
                     ? revealSeconds === null
                       ? t.round.autoFlipNote
                       : revealSeconds === 0
@@ -894,13 +931,16 @@ export function Round({
             </div>
             {snapshot.phase === "voting" && (
               <p className="muted small-copy">
-                {round.canVote ? t.round.votingInstruction : t.round.impostorCantVote}
+                {round.canVote
+                  ? sameRoom ? t.round.sameRoomVotingInstruction : t.round.votingInstruction
+                  : t.round.impostorCantVote}
               </p>
             )}
             <AnswerList
               round={round}
               selfId={snapshot.selfId}
               hostId={snapshot.hostId}
+              showAnswers={!sameRoom || snapshot.phase === "results"}
               reveal={snapshot.phase === "answers"}
               revealedCount={
                 snapshot.phase === "answers" && answerReveal.roundId === round.id
@@ -935,6 +975,7 @@ export function Round({
           <button
             className={round.myRerollVote ? "primary" : "secondary"}
             type="button"
+            aria-pressed={round.myRerollVote}
             disabled={!connected || busy}
             onClick={() => void act({ type: "vote_reroll" })}
           >
@@ -943,53 +984,44 @@ export function Round({
               : t.round.rerollVote(round.rerollVotes, round.rerollThreshold)}
           </button>
         )}
-        {snapshot.phase === "answers" && snapshot.settings.questionRevealMode === "ready" && (
+        {snapshot.phase === "answers" && !autoQuestionReveal && (
           <button
             className={isReady ? "secondary" : "primary"}
             type="button"
-            disabled={!connected || busy || answerReveal.count < roster.length}
+            disabled={!connected || busy || (!sameRoom && answerReveal.count < roster.length)}
             onClick={toggleReady}
           >
             {isReady ? t.round.notReady : readinessLabel}
           </button>
         )}
-        {snapshot.selfId === snapshot.hostId && snapshot.phase !== "results" && (
+        {snapshot.phase === "results" && round.matchRound < round.totalRounds && (
           <button
-            className="secondary"
+            className={round.myNextRoundVote ? "primary" : "secondary"}
             type="button"
-            disabled={!connected || busy}
-            onClick={() => void act({ type: "skip_round" })}
+            aria-pressed={round.myNextRoundVote}
+            disabled={
+              !connected ||
+              busy ||
+              snapshot.players.length < 3 ||
+              snapshot.players.length > 8 ||
+              snapshot.players.some((player) => !player.connected)
+            }
+            onClick={() => void act({ type: "next_round" })}
           >
-            {t.round.skipRerollRound}
+            {round.myNextRoundVote
+              ? t.round.nextRoundVoted(round.nextRoundVotes, round.nextRoundThreshold)
+              : t.round.nextRoundVote(round.nextRoundVotes, round.nextRoundThreshold)}
           </button>
         )}
         {snapshot.phase === "results" && snapshot.selfId === snapshot.hostId && (
-          <>
-            {round.matchRound < round.totalRounds && (
-              <button
-                className="primary"
-                type="button"
-                disabled={
-                  !connected ||
-                  busy ||
-                  snapshot.players.length < 3 ||
-                  snapshot.players.length > 8 ||
-                  snapshot.players.some((player) => !player.connected)
-                }
-                onClick={() => void act({ type: "next_round" })}
-              >
-                {t.round.nextRound}
-              </button>
-            )}
-            <button
-              className={round.matchRound >= round.totalRounds ? "primary" : "secondary"}
-              type="button"
-              disabled={!connected || busy}
-              onClick={() => void act({ type: "return_to_lobby" })}
-            >
-              {t.round.backToLobby}
-            </button>
-          </>
+          <button
+            className={round.matchRound >= round.totalRounds ? "primary" : "secondary"}
+            type="button"
+            disabled={!connected || busy}
+            onClick={() => void act({ type: "return_to_lobby" })}
+          >
+            {t.round.backToLobby}
+          </button>
         )}
         {leaveButton}
       </div>

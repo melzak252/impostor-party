@@ -11,7 +11,7 @@ test("party documents survive store close and reopen", async () => {
   const path = join(directory, "party.sqlite");
   const state: PartyState = {
     id: "00000000-0000-4000-8000-000000000001", code: "ABC234", version: 3, createdAt: 100, updatedAt: 200, hostId: "00000000-0000-4000-8000-000000000002", phase: "lobby",
-    settings: { visibility: "private", questionRevealMode: "ready", questionSource: "builtin" },
+    settings: { visibility: "private", questionRevealMode: "ready", questionSource: "builtin", playMode: "same_room" },
     players: [{ id: "00000000-0000-4000-8000-000000000002", sessionHash: "a".repeat(64), name: "Host", colorId: "coral", joinedAt: 100, connected: true, disconnectedAt: null }],
     customQuestions: [], usedQuestionIds: [], lastRoundNumber: 0, round: null, bannedSessionHashes: [], notice: null,
   };
@@ -20,7 +20,57 @@ test("party documents survive store close and reopen", async () => {
     first.saveParty(state);
     first.close();
     const reopened = new PartyStore(path);
+    const roundState = structuredClone(state);
+    roundState.id = "00000000-0000-4000-8000-000000000004";
+    roundState.code = "DEF345";
+    roundState.phase = "results";
+    roundState.round = {
+      id: "00000000-0000-4000-8000-000000000005",
+      number: 1,
+      matchRound: 1,
+      participants: state.players.map(({ id, name, colorId }) => ({ id, name, colorId })),
+      normalQuestion: "Normal question?",
+      impostorQuestion: "Odd question?",
+      impostorId: state.hostId,
+      answers: { [state.hostId]: "Answer" },
+      readyPlayerIds: [],
+      rerollVoterIds: [],
+      nextRoundVoterIds: [state.hostId],
+      votes: {},
+      questionRevealAt: null,
+    };
+    const legacyState = structuredClone(roundState);
+    legacyState.id = "00000000-0000-4000-8000-000000000003";
+    legacyState.code = "DEF234";
+    delete legacyState.settings.playMode;
+    if (legacyState.round) delete legacyState.round.nextRoundVoterIds;
+    reopened.saveParty(roundState);
+    reopened.saveParty(legacyState);
+
+    const invalidVoters = structuredClone(roundState);
+    invalidVoters.id = "00000000-0000-4000-8000-000000000006";
+    invalidVoters.code = "GHJ345";
+    invalidVoters.round!.nextRoundVoterIds = [state.hostId, state.hostId];
+    expect(() => reopened.saveParty(invalidVoters)).toThrow();
+
+    const nonmemberVoter = structuredClone(roundState);
+    nonmemberVoter.id = "00000000-0000-4000-8000-000000000007";
+    nonmemberVoter.code = "KLM345";
+    nonmemberVoter.round!.nextRoundVoterIds = ["00000000-0000-4000-8000-000000000099"];
+    expect(() => reopened.saveParty(nonmemberVoter)).toThrow();
+
+    const invalidRerollVoter = structuredClone(roundState);
+    invalidRerollVoter.id = "00000000-0000-4000-8000-000000000008";
+    invalidRerollVoter.code = "NOP345";
+    invalidRerollVoter.round!.rerollVoterIds = ["00000000-0000-4000-8000-000000000099"];
+    expect(() => reopened.saveParty(invalidRerollVoter)).toThrow();
+
     expect(reopened.getPartyByCode("ABC234")).toEqual(state);
+    expect(reopened.getPartyByCode("DEF345")).toEqual(roundState);
+    expect(reopened.getPartyByCode("DEF234")).toEqual(legacyState);
+    expect(reopened.getPartyByCode("DEF234")?.settings.playMode).toBeUndefined();
+    expect(reopened.getPartyByCode("DEF234")?.round?.nextRoundVoterIds).toBeUndefined();
+
     reopened.close();
   } finally {
     await rm(directory, { recursive: true, force: true });

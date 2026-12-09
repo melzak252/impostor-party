@@ -22,6 +22,7 @@ const PartyDocumentSchema = z.object({
   phase: z.enum(["lobby", "answering", "answers", "question", "voting", "results"]),
   settings: z.object({
     visibility: z.enum(["private", "public"]),
+    playMode: z.enum(["online", "same_room"]).optional(),
     questionRevealMode: z.enum(["ready", "auto"]),
     questionSource: z.enum(["builtin", "custom", "mixed"]),
     spicyMode: z.boolean().optional(),
@@ -63,6 +64,7 @@ const PartyDocumentSchema = z.object({
     impostorId: z.string().uuid(),
     answers: z.record(z.string(), z.string()),
     readyPlayerIds: z.array(z.string().uuid()),
+    nextRoundVoterIds: z.array(z.string().uuid()).optional(),
     rerollVoterIds: z.array(z.string().uuid()).optional(),
     votes: z.record(z.string().uuid(), z.string().uuid()),
     answerDeadlineAt: z.number().finite().nullable().optional(),
@@ -88,6 +90,22 @@ const PartyDocumentSchema = z.object({
   }
   if (state.round && !state.round.participants.some((player) => player.id === state.round?.impostorId)) {
     context.addIssue({ code: "custom", message: "The impostor must be in the round roster." });
+  }
+  if (state.round) {
+    const participantIds = state.round.participants.map((participant) => participant.id);
+    const rerollVoterIds = state.round.rerollVoterIds ?? [];
+    if (new Set(rerollVoterIds).size !== rerollVoterIds.length || rerollVoterIds.some((id) => !participantIds.includes(id))) {
+      context.addIssue({ code: "custom", message: "Reroll voters must be unique round participants.", path: ["round", "rerollVoterIds"] });
+    }
+
+    const nextRoundVoterIds = state.round.nextRoundVoterIds ?? [];
+    if (
+      new Set(nextRoundVoterIds).size !== nextRoundVoterIds.length
+      || nextRoundVoterIds.some((id) => !playerIds.includes(id))
+      || (nextRoundVoterIds.length > 0 && state.phase !== "results")
+    ) {
+      context.addIssue({ code: "custom", message: "Next-round voters must be unique current members in results.", path: ["round", "nextRoundVoterIds"] });
+    }
   }
 });
 

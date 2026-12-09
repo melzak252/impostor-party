@@ -255,6 +255,10 @@ export interface TranslationStrings {
     visibilityPublicDesc: string;
     privateLabel: string;
     publicLabel: string;
+    playMode: string;
+    onlinePlayDesc: string;
+    sameRoom: string;
+    sameRoomDesc: string;
     questionReveal: string;
     questionRevealAria: string;
     questionRevealDesc: string;
@@ -355,6 +359,11 @@ export interface TranslationStrings {
     promptLive: string;
     shufflingCard: string;
     yourAnswer: string;
+    sameRoomShareAnswers: string;
+    sameRoomAnswerGuide: string;
+    showMyAnswer: string;
+    hideMyAnswer: string;
+    sameRoomVotingInstruction: string;
     answerPlaceholder: string;
     answerHelp: string;
     answerLocked: string;
@@ -395,10 +404,10 @@ export interface TranslationStrings {
     readyForRealQ: string;
     oneCardPerSec: string;
     votingInstruction: string;
-    skipRerollRound: string;
     rerollVote: (votes: number, needed: number) => string;
     rerollVoted: (votes: number, needed: number) => string;
-    nextRound: string;
+    nextRoundVote: (votes: number, needed: number) => string;
+    nextRoundVoted: (votes: number, needed: number) => string;
     backToLobby: string;
   };
 }
@@ -575,6 +584,10 @@ const en: TranslationStrings = {
     visibilityPublicDesc: "Your open lobby appears in public discovery.",
     privateLabel: "Private",
     publicLabel: "Public",
+    playMode: "Play mode",
+    onlinePlayDesc: "Compare answers on your screen before voting.",
+    sameRoom: "Same Room",
+    sameRoomDesc: "Join on your own devices and share answers in person. Voting starts when everyone taps Ready to vote.",
     questionReveal: "Question reveal",
     questionRevealAria: "Question reveal timing",
     questionRevealDesc: "Choose how the normal question is revealed later in the round.",
@@ -687,6 +700,11 @@ const en: TranslationStrings = {
     promptLive: "Your prompt is live. Act natural.",
     shufflingCard: "Shuffling your secret card…",
     yourAnswer: "Your answer",
+    sameRoomShareAnswers: "Share answers",
+    sameRoomAnswerGuide: "Show or read your answer to the group. When you’re done talking, tap Ready to vote. The game waits for everyone.",
+    showMyAnswer: "Show my answer",
+    hideMyAnswer: "Hide my answer",
+    sameRoomVotingInstruction: "Think back to the answers you heard. Pick the player you think had a different prompt.",
     answerPlaceholder: "Write a short, believable answer...",
     answerHelp: "Keep it short. Reloading only keeps a submitted answer.",
     answerLocked: "Answer locked!",
@@ -728,10 +746,10 @@ const en: TranslationStrings = {
     readyForRealQ: "Ready for the real question",
     oneCardPerSec: "1 card / 2 sec",
     votingInstruction: "Pick the player you think had the fake prompt, then lock in your vote.",
-    skipRerollRound: "Skip / Reroll round",
     rerollVote: (votes, needed) => `Reroll question (${votes}/${needed})`,
     rerollVoted: (votes, needed) => `Reroll voted (${votes}/${needed})`,
-    nextRound: "Next round",
+    nextRoundVote: (votes, needed) => `Next round (${votes}/${needed})`,
+    nextRoundVoted: (votes, needed) => `Voted for next round (${votes}/${needed})`,
     backToLobby: "Back to lobby",
   },
 };
@@ -908,6 +926,10 @@ const pl: TranslationStrings = {
     visibilityPublicDesc: "Twój pokój pojawia się na liście publicznej.",
     privateLabel: "Prywatny",
     publicLabel: "Publiczny",
+    playMode: "Tryb gry",
+    onlinePlayDesc: "Porównajcie odpowiedzi na ekranie przed głosowaniem.",
+    sameRoom: "W jednym pokoju",
+    sameRoomDesc: "Dołączcie na własnych urządzeniach i podzielcie się odpowiedziami na żywo. Głosowanie zacznie się, gdy wszyscy wybiorą „Gotów do głosowania”.",
     questionReveal: "Odkrycie pytania",
     questionRevealAria: "Czas odkrycia pytania",
     questionRevealDesc: "Wybierz, kiedy w rundzie pojawi się prawdziwe pytanie.",
@@ -1020,6 +1042,11 @@ const pl: TranslationStrings = {
     promptLive: "Twoje pytanie jest gotowe. Zachowuj się naturalnie.",
     shufflingCard: "Tasowanie Twojej tajnej karty…",
     yourAnswer: "Twoja odpowiedź",
+    sameRoomShareAnswers: "Podzielcie się odpowiedziami",
+    sameRoomAnswerGuide: "Pokaż lub przeczytaj swoją odpowiedź pozostałym. Po rozmowie wybierz „Gotów do głosowania”. Gra poczeka na wszystkich.",
+    showMyAnswer: "Pokaż moją odpowiedź",
+    hideMyAnswer: "Ukryj moją odpowiedź",
+    sameRoomVotingInstruction: "Przypomnij sobie odpowiedzi pozostałych. Wybierz osobę, która Twoim zdaniem dostała inne pytanie.",
     answerPlaceholder: "Wpisz krótką, wiarygodną odpowiedź...",
     answerHelp: "Jedno zwięzłe zdanie. Odświeżenie zachowuje tylko wysłaną odpowiedź.",
     answerLocked: "Odpowiedź wysłana!",
@@ -1060,10 +1087,10 @@ const pl: TranslationStrings = {
     readyForRealQ: "Gotowi na prawdziwe pytanie",
     oneCardPerSec: "1 karta / 2 s",
     votingInstruction: "Wybierz gracza, który Twoim zdaniem miał inne pytanie, i zatwierdź głos.",
-    skipRerollRound: "Pomiń / Nowa runda",
     rerollVote: (votes, needed) => `Zmień pytanie (${votes}/${needed})`,
     rerollVoted: (votes, needed) => `Chcesz zmiany (${votes}/${needed})`,
-    nextRound: "Następna runda",
+    nextRoundVote: (votes, needed) => `Następna runda (${votes}/${needed})`,
+    nextRoundVoted: (votes, needed) => `Głos oddany: następna runda (${votes}/${needed})`,
     backToLobby: "Powrót do lobby",
   },
 };
@@ -1240,6 +1267,10 @@ const es: TranslationStrings = {
     visibilityPublicDesc: "Tu sala abierta aparece en la lista pública.",
     privateLabel: "Privada",
     publicLabel: "Pública",
+    playMode: "Modo de juego",
+    onlinePlayDesc: "Comparad las respuestas en la pantalla antes de votar.",
+    sameRoom: "En la misma sala",
+    sameRoomDesc: "Entrad desde vuestros propios dispositivos y compartid las respuestas en persona. La votación empieza cuando todos pulsen «Listo para votar».",
     questionReveal: "Revelar pregunta",
     questionRevealAria: "Momento de revelar pregunta",
     questionRevealDesc: "Elige cómo se revela la pregunta real más adelante en la ronda.",
@@ -1352,6 +1383,11 @@ const es: TranslationStrings = {
     promptLive: "¡Tu pregunta está activa. Actúa normal!",
     shufflingCard: "Barajando tu carta secreta…",
     yourAnswer: "Tu respuesta",
+    sameRoomShareAnswers: "Compartid las respuestas",
+    sameRoomAnswerGuide: "Muestra o lee tu respuesta al grupo. Cuando terminéis de hablar, pulsa «Listo para votar». El juego espera a todos.",
+    showMyAnswer: "Mostrar mi respuesta",
+    hideMyAnswer: "Ocultar mi respuesta",
+    sameRoomVotingInstruction: "Recuerda las respuestas que has oído. Elige a quien creas que recibió una pregunta distinta.",
     answerPlaceholder: "Escribe una respuesta corta y creíble...",
     answerHelp: "Una frase directa. Recargar solo conserva una respuesta enviada.",
     answerLocked: "¡Respuesta enviada!",
@@ -1392,10 +1428,10 @@ const es: TranslationStrings = {
     readyForRealQ: "Listos para la pregunta real",
     oneCardPerSec: "1 carta / 2 seg",
     votingInstruction: "Elige al jugador que crees que tuvo la pregunta falsa y confirma tu voto.",
-    skipRerollRound: "Saltar / Repetir ronda",
     rerollVote: (votes, needed) => `Cambiar pregunta (${votes}/${needed})`,
     rerollVoted: (votes, needed) => `Votado cambiar (${votes}/${needed})`,
-    nextRound: "Siguiente ronda",
+    nextRoundVote: (votes, needed) => `Siguiente ronda (${votes}/${needed})`,
+    nextRoundVoted: (votes, needed) => `Voto para la siguiente ronda (${votes}/${needed})`,
     backToLobby: "Volver al lobby",
   },
 };
@@ -1572,6 +1608,10 @@ const de: TranslationStrings = {
     visibilityPublicDesc: "Dein offener Raum erscheint in der öffentlichen Liste.",
     privateLabel: "Privat",
     publicLabel: "Öffentlich",
+    playMode: "Spielmodus",
+    onlinePlayDesc: "Vergleicht vor der Abstimmung die Antworten auf dem Bildschirm.",
+    sameRoom: "Im selben Raum",
+    sameRoomDesc: "Tretet mit euren eigenen Geräten bei und tauscht euch persönlich aus. Die Abstimmung beginnt, wenn alle auf „Bereit zum Abstimmen“ tippen.",
     questionReveal: "Frage aufdecken",
     questionRevealAria: "Zeitpunkt für die echte Frage",
     questionRevealDesc: "Wähle, wie die normale Frage später in der Runde aufgedeckt wird.",
@@ -1684,6 +1724,11 @@ const de: TranslationStrings = {
     promptLive: "Deine Frage ist da. Bleib ganz normal.",
     shufflingCard: "Deine geheime Karte wird gemischt…",
     yourAnswer: "Deine Antwort",
+    sameRoomShareAnswers: "Antworten teilen",
+    sameRoomAnswerGuide: "Zeig der Gruppe deine Antwort oder lies sie vor. Tippe auf „Bereit zum Abstimmen“, wenn ihr fertig seid. Das Spiel wartet auf alle.",
+    showMyAnswer: "Meine Antwort zeigen",
+    hideMyAnswer: "Meine Antwort verbergen",
+    sameRoomVotingInstruction: "Denk an die Antworten, die du gehört hast. Wähle die Person, die deiner Meinung nach eine andere Frage bekommen hat.",
     answerPlaceholder: "Schreib eine kurze, glaubwürdige Antwort...",
     answerHelp: "Halte es kurz und knackig. Neuladen behält nur eine gesendete Antwort.",
     answerLocked: "Antwort gesendet!",
@@ -1724,10 +1769,10 @@ const de: TranslationStrings = {
     readyForRealQ: "Bereit für die echte Frage",
     oneCardPerSec: "1 Karte / 2 Sek.",
     votingInstruction: "Wähle die Person, die vermutlich die falsche Frage hatte, und gib deine Stimme ab.",
-    skipRerollRound: "Runde überspringen",
     rerollVote: (votes, needed) => `Frage neu würfeln (${votes}/${needed})`,
     rerollVoted: (votes, needed) => `Für Neu-Wurf (${votes}/${needed})`,
-    nextRound: "Nächste Runde",
+    nextRoundVote: (votes, needed) => `Nächste Runde (${votes}/${needed})`,
+    nextRoundVoted: (votes, needed) => `Für die nächste Runde gestimmt (${votes}/${needed})`,
     backToLobby: "Zurück zur Lobby",
   },
 };
@@ -1904,6 +1949,10 @@ const fr: TranslationStrings = {
     visibilityPublicDesc: "Ton salon ouvert apparaît dans la liste publique.",
     privateLabel: "Privé",
     publicLabel: "Public",
+    playMode: "Mode de jeu",
+    onlinePlayDesc: "Comparez les réponses à l’écran avant de voter.",
+    sameRoom: "Dans la même pièce",
+    sameRoomDesc: "Rejoignez la partie chacun sur votre appareil et partagez vos réponses en personne. Le vote commence quand tout le monde appuie sur « Prêt à voter ».",
     questionReveal: "Révélation",
     questionRevealAria: "Moment de révélation de la question",
     questionRevealDesc: "Choisis comment la vraie question est révélée plus tard dans la manche.",
@@ -2016,6 +2065,11 @@ const fr: TranslationStrings = {
     promptLive: "Ta question est prête. Reste naturel.",
     shufflingCard: "Mélange de ta carte secrète…",
     yourAnswer: "Ta réponse",
+    sameRoomShareAnswers: "Partagez vos réponses",
+    sameRoomAnswerGuide: "Montre ta réponse au groupe ou lis-la à voix haute. Après la discussion, appuie sur « Prêt à voter ». Le jeu attend tout le monde.",
+    showMyAnswer: "Afficher ma réponse",
+    hideMyAnswer: "Masquer ma réponse",
+    sameRoomVotingInstruction: "Repense aux réponses que tu as entendues. Choisis la personne qui, selon toi, a reçu une autre question.",
     answerPlaceholder: "Écris une réponse courte et crédible...",
     answerHelp: "Une phrase percutante. Recharger ne conserve qu'une réponse envoyée.",
     answerLocked: "Réponse envoyée !",
@@ -2056,10 +2110,10 @@ const fr: TranslationStrings = {
     readyForRealQ: "Prêts pour la vraie question",
     oneCardPerSec: "1 carte / 2 sec",
     votingInstruction: "Choisis la personne qui avait selon toi la fausse question, puis confirme ton vote.",
-    skipRerollRound: "Passer / Relancer",
     rerollVote: (votes, needed) => `Changer la question (${votes}/${needed})`,
     rerollVoted: (votes, needed) => `Vote pour changer (${votes}/${needed})`,
-    nextRound: "Manche suivante",
+    nextRoundVote: (votes, needed) => `Manche suivante (${votes}/${needed})`,
+    nextRoundVoted: (votes, needed) => `Vote pour la manche suivante (${votes}/${needed})`,
     backToLobby: "Retour au salon",
   },
 };

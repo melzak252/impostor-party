@@ -122,6 +122,25 @@ async function closePartySocket(socket: WebSocket): Promise<void> {
   socket.close();
   await promise;
 }
+function nextPartySnapshot(socket: WebSocket, matches: (snapshot: Record<string, unknown>) => boolean = () => true): Promise<Record<string, unknown>> {
+  const { promise, resolve } = Promise.withResolvers<Record<string, unknown>>();
+  const onMessage = (event: MessageEvent) => {
+    if (typeof event.data !== "string") return;
+    let message: Record<string, unknown>;
+    try {
+      message = record(JSON.parse(event.data));
+    } catch {
+      return;
+    }
+    if (field(message, "type") !== "snapshot") return;
+    const current = record(field(message, "snapshot"));
+    if (!matches(current)) return;
+    socket.removeEventListener("message", onMessage);
+    resolve(current);
+  };
+  socket.addEventListener("message", onMessage);
+  return promise;
+}
 
 test("a public party is discoverable only while its host has an authenticated socket", async () => {
   const directory = await mkdtemp(join(tmpdir(), "impostor-party-api-"));
@@ -266,7 +285,7 @@ test("only the host changes lobby settings and a kicked session cannot rejoin", 
       method: "POST", cookie: guest.cookie, body: { name: "Guest" },
     });
     const guestId = stringField(arrayField(snapshot(joined), "players")[1], "id");
-    const settings = { visibility: "public", questionRevealMode: "auto", questionSource: "mixed" };
+    const settings = { visibility: "public", questionRevealMode: "auto", questionSource: "mixed", playMode: "same_room" };
 
     const deniedSettings = await jsonRequest(app, `/api/parties/${code}/actions`, {
       method: "POST", cookie: guest.cookie,
@@ -281,6 +300,12 @@ test("only the host changes lobby settings and a kicked session cannot rejoin", 
     });
     expect(changedSettings.response.status).toBe(200);
     expect(field(snapshot(changedSettings), "settings")).toEqual(settings);
+    const unchangedSettings = await jsonRequest(app, `/api/parties/${code}/actions`, {
+      method: "POST", cookie: host.cookie,
+      body: { expectedPhase: "lobby", roundId: null, action: { type: "set_settings", settings } },
+    });
+    expect(unchangedSettings.response.status).toBe(200);
+    expect(field(snapshot(unchangedSettings), "version")).toBe(field(snapshot(changedSettings), "version"));
 
     const kicked = await jsonRequest(app, `/api/parties/${code}/actions`, {
       method: "POST", cookie: host.cookie,
@@ -465,7 +490,12 @@ test("multiple tabs preserve presence and offline hosts transfer after grace", a
     const hostAfterOneClose = arrayField(snapshot(whileSecondTabOpen), "players").find((player) => stringField(player, "id") === hostId);
     expect(field(hostAfterOneClose, "connected")).toBe(true);
 
+    const hostOfflineNotice = nextPartySnapshot(guestSocket!, (value) => {
+      const player = arrayField(value, "players").find((candidate) => stringField(candidate, "id") === hostId);
+      return field(player, "connected") === false;
+    });
     await closePartySocket(hostTabTwo);
+    await hostOfflineNotice;
     const offline = await jsonRequest(app, `/api/parties/${code}`, { cookie: host.cookie });
     const hostOffline = arrayField(snapshot(offline), "players").find((player) => stringField(player, "id") === hostId);
     expect(field(hostOffline, "connected")).toBe(false);
@@ -707,6 +737,12 @@ test("the automatic question reveal is exact, stale actions return a safe snapsh
     now += 5_000;
     const results = await jsonRequest(app, `/api/parties/${code}`, { cookie: host.cookie });
     expect(field(snapshot(results), "phase")).toBe("results");
+    const nextVote = await postAction(guests[1]!.cookie, "results", roundId, { type: "next_round" });
+    expect(nextVote.response.status).toBe(200);
+    const votedRound = record(field(snapshot(nextVote), "round"));
+    expect(field(votedRound, "nextRoundVotes")).toBe(1);
+    expect(field(votedRound, "nextRoundThreshold")).toBe(3);
+    expect(field(votedRound, "myNextRoundVote")).toBe(true);
     const leaveAfterResults = await postAction(guests[0]!.cookie, "voting", roundId, { type: "leave" });
     expect(leaveAfterResults.body).toEqual({ left: true });
     const retainedResults = await jsonRequest(app, `/api/parties/${code}`, { cookie: host.cookie });
@@ -717,6 +753,9 @@ test("the automatic question reveal is exact, stale actions return a safe snapsh
       "Host", "Guest 1", "Guest 2",
     ]);
     expect(Object.keys(record(field(retained, "answers")))).toHaveLength(3);
+    expect(field(retained, "nextRoundVotes")).toBe(0);
+    expect(field(retained, "nextRoundThreshold")).toBe(2);
+    expect(field(retained, "myNextRoundVote")).toBe(false);
     expect(Object.keys(record(field(retained, "votes")))).toHaveLength(2);
   } finally {
     for (const socket of sockets) await closePartySocket(socket);
@@ -850,6 +889,246 @@ test("an expired member cancels the active round before its simultaneous reveal 
     expect(field(expiredSnapshot, "round")).toBeNull();
     expect(field(expiredSnapshot, "notice")).toEqual({ type: "round_cancelled", playerName: "Guest 2" });
     expect(arrayField(expiredSnapshot, "players")).toHaveLength(2);
+  } finally {
+    for (const socket of sockets) await closePartySocket(socket);
+    await app.close();
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+test("same-room mode keeps an automatic reveal manual and hides answer text in HTTP and WebSocket projections", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "impostor-party-same-room-"));
+  let now = 1_700_000_000_000;
+  const app = await createApp({
+    port: 0,
+    hostname: "127.0.0.1",
+    dbPath: join(directory, "party.sqlite"),
+    now: () => now,
+    randomInt: () => 0,
+  });
+  const sockets: WebSocket[] = [];
+  try {
+    const host = await makeSession(app);
+    const guests = await Promise.all([makeSession(app), makeSession(app)]);
+    const created = await createParty(app, host.cookie, "Host", "private");
+    const code = stringField(snapshot(created), "code");
+    const path = `/api/parties/${code}`;
+    for (const [index, guest] of guests.entries()) {
+      const joined = await jsonRequest(app, `${path}/join`, {
+        method: "POST",
+        cookie: guest.cookie,
+        body: { name: `Guest ${index + 1}` },
+      });
+      expect(joined.response.status).toBe(200);
+    }
+
+    const cookies = [host.cookie, ...guests.map((guest) => guest.cookie)];
+    for (const cookie of cookies) sockets.push(await connectPartySocket(app, cookie, code));
+    const postAction = (cookie: string, expectedPhase: string, roundId: string | null, action: unknown) =>
+      jsonRequest(app, `${path}/actions`, {
+        method: "POST",
+        cookie,
+        body: { expectedPhase, roundId, action },
+      });
+
+    const settings = {
+      visibility: "private",
+      questionRevealMode: "auto",
+      questionSource: "builtin",
+      playMode: "same_room",
+      answerTimeSeconds: 30,
+    };
+    const settingsUpdates = sockets.map((socket) => nextPartySnapshot(socket, (value) =>
+      field(record(field(value, "settings")), "playMode") === "same_room"));
+    const configured = await postAction(host.cookie, "lobby", null, { type: "set_settings", settings });
+    expect(configured.response.status).toBe(200);
+    const settingsVersion = numberField(snapshot(configured), "version");
+    const settingsViews = await Promise.all(settingsUpdates);
+    expect(settingsViews.every((value) => field(record(field(value, "settings")), "playMode") === "same_room")).toBe(true);
+    const unchanged = await postAction(host.cookie, "lobby", null, { type: "set_settings", settings });
+    expect(unchanged.response.status).toBe(200);
+    expect(numberField(snapshot(unchanged), "version")).toBe(settingsVersion);
+
+    const started = await postAction(host.cookie, "lobby", null, { type: "start_round" });
+    expect(started.response.status).toBe(200);
+    const roundId = stringField(field(snapshot(started), "round"), "id");
+    const hostId = stringField(snapshot(started), "selfId");
+    for (const cookie of cookies.slice(0, 2)) {
+      const submitted = await postAction(cookie, "answering", roundId, { type: "submit_answer", answer: "A private answer" });
+      expect(submitted.response.status).toBe(200);
+    }
+
+    const answerUpdates = sockets.map((socket) => nextPartySnapshot(socket, (value) => field(value, "phase") === "answers"));
+    const finalAnswer = await postAction(cookies[2]!, "answering", roundId, { type: "submit_answer", answer: "A private answer" });
+    expect(finalAnswer.response.status).toBe(200);
+    const answerSocketViews = await Promise.all(answerUpdates);
+    for (const value of answerSocketViews) {
+      const round = record(field(value, "round"));
+      expect(field(value, "phase")).toBe("answers");
+      expect(round).not.toHaveProperty("answers");
+      expect(round).not.toHaveProperty("normalQuestion");
+      expect(field(round, "questionRevealAt")).toBeNull();
+    }
+
+    now += 60_000;
+    for (const cookie of cookies) {
+      const answerView = await jsonRequest(app, path, { cookie });
+      const current = snapshot(answerView);
+      const round = record(field(current, "round"));
+      expect(field(current, "phase")).toBe("answers");
+      expect(field(record(field(current, "settings")), "questionRevealMode")).toBe("auto");
+      expect(round).not.toHaveProperty("answers");
+      expect(round).not.toHaveProperty("normalQuestion");
+      expect(field(round, "myAnswer")).toBe("A private answer");
+      expect(field(round, "canVote")).toBe(false);
+    }
+
+    for (const cookie of cookies.slice(0, 2)) {
+      const ready = await postAction(cookie, "answers", roundId, { type: "set_ready", ready: true });
+      expect(ready.response.status).toBe(200);
+      expect(field(snapshot(ready), "phase")).toBe("answers");
+    }
+    const votingUpdates = sockets.map((socket) => nextPartySnapshot(socket, (value) => field(value, "phase") === "voting"));
+    const finalReady = await postAction(cookies[2]!, "answers", roundId, { type: "set_ready", ready: true });
+    expect(finalReady.response.status).toBe(200);
+    const votingSocketViews = await Promise.all(votingUpdates);
+    for (const value of votingSocketViews) {
+      const round = record(field(value, "round"));
+      expect(round).not.toHaveProperty("answers");
+      expect(round).toHaveProperty("normalQuestion");
+      expect(field(round, "canVote")).toBe(field(value, "selfId") !== hostId);
+    }
+
+    for (const cookie of cookies.slice(1)) {
+      const vote = await postAction(cookie, "voting", roundId, { type: "vote", targetPlayerId: hostId });
+      expect(vote.response.status).toBe(200);
+    }
+    now += 5_000;
+    const results = await jsonRequest(app, path, { cookie: host.cookie });
+    const resultsSnapshot = snapshot(results);
+    const resultsRound = record(field(resultsSnapshot, "round"));
+    expect(field(resultsSnapshot, "phase")).toBe("results");
+    expect(Object.values(record(field(resultsRound, "answers")))).toEqual([
+      "A private answer",
+      "A private answer",
+      "A private answer",
+    ]);
+    expect(field(resultsRound, "canVote")).toBe(false);
+    expect(resultsRound).toHaveProperty("impostorQuestion");
+    expect(resultsRound).toHaveProperty("impostorId", hostId);
+  } finally {
+    for (const socket of sockets) await closePartySocket(socket);
+    await app.close();
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+test("next-round consent is unanimous, toggles, and waits for reconnect before starting", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "impostor-party-next-round-votes-"));
+  let now = 1_700_000_000_000;
+  const app = await createApp({
+    port: 0,
+    hostname: "127.0.0.1",
+    dbPath: join(directory, "party.sqlite"),
+    now: () => now,
+    randomInt: () => 0,
+  });
+  const sockets: WebSocket[] = [];
+  try {
+    const host = await makeSession(app);
+    const guests = await Promise.all([makeSession(app), makeSession(app)]);
+    const created = await createParty(app, host.cookie, "Host", "private");
+    const code = stringField(snapshot(created), "code");
+    const path = `/api/parties/${code}`;
+    for (const [index, guest] of guests.entries()) {
+      const joined = await jsonRequest(app, `${path}/join`, {
+        method: "POST",
+        cookie: guest.cookie,
+        body: { name: `Guest ${index + 1}` },
+      });
+      expect(joined.response.status).toBe(200);
+    }
+
+    const cookies = [host.cookie, ...guests.map((guest) => guest.cookie)];
+    for (const cookie of cookies) sockets.push(await connectPartySocket(app, cookie, code));
+    const postAction = (cookie: string, expectedPhase: string, roundId: string | null, action: unknown) =>
+      jsonRequest(app, `${path}/actions`, {
+        method: "POST",
+        cookie,
+        body: { expectedPhase, roundId, action },
+      });
+    const configured = await postAction(host.cookie, "lobby", null, {
+      type: "set_settings",
+      settings: { visibility: "private", questionRevealMode: "auto", questionSource: "builtin", roundCount: 2 },
+    });
+    expect(configured.response.status).toBe(200);
+
+    const started = await postAction(host.cookie, "lobby", null, { type: "start_round" });
+    expect(started.response.status).toBe(200);
+    const roundId = stringField(field(snapshot(started), "round"), "id");
+    const hostId = stringField(snapshot(started), "selfId");
+    const removedSkip = await postAction(host.cookie, "answering", roundId, { type: "skip_round" });
+    expect(removedSkip.response.status).toBe(400);
+    expect(errorCode(removedSkip)).toBe("VALIDATION_ERROR");
+
+    for (const [index, cookie] of cookies.entries()) {
+      const submitted = await postAction(cookie, "answering", roundId, {
+        type: "submit_answer",
+        answer: `Answer ${index + 1}`,
+      });
+      expect(submitted.response.status).toBe(200);
+    }
+    const answers = await jsonRequest(app, path, { cookie: host.cookie });
+    const revealAt = numberField(record(field(snapshot(answers), "round")), "questionRevealAt");
+    now = revealAt;
+    const voting = await jsonRequest(app, path, { cookie: host.cookie });
+    expect(field(snapshot(voting), "phase")).toBe("voting");
+
+    for (const cookie of cookies.slice(1)) {
+      const vote = await postAction(cookie, "voting", roundId, { type: "vote", targetPlayerId: hostId });
+      expect(vote.response.status).toBe(200);
+    }
+    now += 5_000;
+    const results = await jsonRequest(app, path, { cookie: host.cookie });
+    expect(field(snapshot(results), "phase")).toBe("results");
+
+    const firstYes = await postAction(guests[0]!.cookie, "results", roundId, { type: "next_round" });
+    expect(firstYes.response.status).toBe(200);
+    expect(field(record(field(snapshot(firstYes), "round")), "nextRoundVotes")).toBe(1);
+    expect(field(record(field(snapshot(firstYes), "round")), "myNextRoundVote")).toBe(true);
+    const toggledOff = await postAction(guests[0]!.cookie, "results", roundId, { type: "next_round" });
+    expect(field(record(field(snapshot(toggledOff), "round")), "nextRoundVotes")).toBe(0);
+    const guestYesAgain = await postAction(guests[0]!.cookie, "results", roundId, { type: "next_round" });
+    expect(field(record(field(snapshot(guestYesAgain), "round")), "nextRoundVotes")).toBe(1);
+    const hostYes = await postAction(host.cookie, "results", roundId, { type: "next_round" });
+    expect(field(snapshot(hostYes), "phase")).toBe("results");
+    expect(field(record(field(snapshot(hostYes), "round")), "nextRoundVotes")).toBe(2);
+    expect(field(record(field(snapshot(hostYes), "round")), "myNextRoundVote")).toBe(true);
+
+    const disconnectedGuest = await jsonRequest(app, path, { cookie: guests[1]!.cookie });
+    const disconnectedGuestId = stringField(snapshot(disconnectedGuest), "selfId");
+    const disconnectedNotice = nextPartySnapshot(sockets[0]!, (value) => {
+      const player = arrayField(value, "players").find((candidate) => stringField(candidate, "id") === disconnectedGuestId);
+      return field(player, "connected") === false;
+    });
+    await closePartySocket(sockets[2]!);
+    const disconnectedView = await disconnectedNotice;
+    expect(field(record(field(disconnectedView, "round")), "nextRoundVotes")).toBe(2);
+    const blockedFinalVote = await postAction(guests[1]!.cookie, "results", roundId, { type: "next_round" });
+    expect(blockedFinalVote.response.status).toBe(409);
+    expect(errorCode(blockedFinalVote)).toBe("NOT_READY");
+    const votesAfterRejection = await jsonRequest(app, path, { cookie: host.cookie });
+    expect(field(record(field(snapshot(votesAfterRejection), "round")), "nextRoundVotes")).toBe(2);
+
+    sockets[2] = await connectPartySocket(app, guests[1]!.cookie, code);
+    const reconnected = await jsonRequest(app, path, { cookie: guests[1]!.cookie });
+    expect(field(record(field(snapshot(reconnected), "round")), "myNextRoundVote")).toBe(false);
+    const unanimous = await postAction(guests[1]!.cookie, "results", roundId, { type: "next_round" });
+    expect(unanimous.response.status).toBe(200);
+    const nextRound = record(field(snapshot(unanimous), "round"));
+    expect(field(snapshot(unanimous), "phase")).toBe("answering");
+    expect(field(nextRound, "id")).not.toBe(roundId);
+    expect(field(nextRound, "matchRound")).toBe(2);
+    expect(field(nextRound, "nextRoundVotes")).toBe(0);
+    expect(field(nextRound, "nextRoundThreshold")).toBe(3);
   } finally {
     for (const socket of sockets) await closePartySocket(socket);
     await app.close();

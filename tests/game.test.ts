@@ -489,12 +489,14 @@ test("answer submissions mark players ready and preserve answer privacy until th
   apply(state, PLAYER_IDS[2], { type: "submit_answer", answer: "answer 3" }, context);
   expect(state.phase).toBe("answers");
   expect(state.round?.readyPlayerIds).toEqual([]);
+  expect(caughtPartyError(() => apply(state, PLAYER_IDS[0]!, { type: "vote_reroll" }, context)).code).toBe("FORBIDDEN");
+  expect(caughtPartyError(() => apply(state, PLAYER_IDS[0]!, { type: "next_round" }, context)).code).toBe("FORBIDDEN");
 
   for (const playerId of PLAYER_IDS) {
     const snapshot = projectParty(state, playerId, new Set(PLAYER_IDS));
     const round = snapshot.round!;
     expect(Object.keys(round).sort()).toEqual([
-      "answerDeadlineAt", "answers", "canVote", "id", "isSpicy", "matchRound", "myAnswer", "myRerollVote", "myVote", "number", "participants", "privateQuestion", "questionRevealAt", "rerollThreshold", "rerollVotes", "totalRounds", "voteDeadlineAt",
+      "answerDeadlineAt", "answers", "canVote", "id", "isSpicy", "matchRound", "myAnswer", "myNextRoundVote", "myRerollVote", "myVote", "nextRoundThreshold", "nextRoundVotes", "number", "participants", "privateQuestion", "questionRevealAt", "rerollThreshold", "rerollVotes", "totalRounds", "voteDeadlineAt",
     ]);
     expect(round.answers).toEqual({
       [PLAYER_IDS[0]]: "answer 1",
@@ -513,7 +515,7 @@ test("answer submissions mark players ready and preserve answer privacy until th
   for (const playerId of PLAYER_IDS) {
     const round = projectParty(state, playerId, new Set(PLAYER_IDS)).round!;
     expect(Object.keys(round).sort()).toEqual([
-      "answerDeadlineAt", "answers", "canVote", "id", "isSpicy", "matchRound", "myAnswer", "myRerollVote", "myVote", "normalQuestion", "number", "participants", "privateQuestion", "questionRevealAt", "rerollThreshold", "rerollVotes", "totalRounds", "voteDeadlineAt",
+      "answerDeadlineAt", "answers", "canVote", "id", "isSpicy", "matchRound", "myAnswer", "myNextRoundVote", "myRerollVote", "myVote", "nextRoundThreshold", "nextRoundVotes", "normalQuestion", "number", "participants", "privateQuestion", "questionRevealAt", "rerollThreshold", "rerollVotes", "totalRounds", "voteDeadlineAt",
     ]);
     expect(round.normalQuestion).toBe(normalQuestion);
     expect(round.myVote).toBeNull();
@@ -541,7 +543,7 @@ test("answer submissions mark players ready and preserve answer privacy until th
   for (const playerId of PLAYER_IDS) {
     const round = projectParty(state, playerId, new Set(PLAYER_IDS)).round!;
     expect(Object.keys(round).sort()).toEqual([
-      "answerDeadlineAt", "answers", "canVote", "id", "impostorId", "impostorQuestion", "isSpicy", "matchRound", "myAnswer", "myRerollVote", "myVote", "normalQuestion",
+      "answerDeadlineAt", "answers", "canVote", "id", "impostorId", "impostorQuestion", "isSpicy", "matchRound", "myAnswer", "myNextRoundVote", "myRerollVote", "myVote", "nextRoundThreshold", "nextRoundVotes", "normalQuestion",
       "number", "participants", "privateQuestion", "questionRevealAt", "rerollThreshold", "rerollVotes", "roundPoints", "totalRounds", "voteDeadlineAt", "votes",
     ]);
     expect(round.participants.map((participant) => participant.id)).toEqual([...PLAYER_IDS]);
@@ -554,7 +556,17 @@ test("answer submissions mark players ready and preserve answer privacy until th
   }
 
   const nextRound = structuredClone(state);
-  expect(caughtPartyError(() => apply(nextRound, PLAYER_IDS[1], { type: "next_round" }, context)).code).toBe("FORBIDDEN");
+  apply(nextRound, PLAYER_IDS[1], { type: "next_round" }, context);
+  expect(nextRound.phase).toBe("results");
+  expect(nextRound.round?.nextRoundVoterIds).toEqual([PLAYER_IDS[1]]);
+  expect(projectParty(nextRound, PLAYER_IDS[1], new Set(PLAYER_IDS)).round).toMatchObject({
+    nextRoundVotes: 1,
+    nextRoundThreshold: 3,
+    myNextRoundVote: true,
+  });
+  apply(nextRound, PLAYER_IDS[2], { type: "next_round" }, context);
+  expect(nextRound.phase).toBe("results");
+  expect(nextRound.round?.nextRoundVoterIds).toEqual([PLAYER_IDS[1], PLAYER_IDS[2]]);
   apply(nextRound, HOST_ID, { type: "next_round" }, context);
   expect(nextRound.phase).toBe("answering");
   expect(nextRound.round?.id).not.toBe(state.round?.id);
@@ -562,6 +574,8 @@ test("answer submissions mark players ready and preserve answer privacy until th
   expect(nextRound.round?.answers).toEqual({});
   expect(nextRound.round?.votes).toEqual({});
   expect(nextRound.round?.readyPlayerIds).toEqual([]);
+  expect(nextRound.round?.rerollVoterIds).toEqual([]);
+  expect(nextRound.round?.nextRoundVoterIds).toEqual([]);
   expect(nextRound.usedQuestionIds).toHaveLength(2);
 
   expect(caughtPartyError(() => apply(state, PLAYER_IDS[1], { type: "return_to_lobby" }, context)).code).toBe("FORBIDDEN");
@@ -714,7 +728,8 @@ test("normal questions do not repeat across rounds while impostor questions can 
   startRound(state, context);
   expect(state.round?.normalQuestion).toBe("Shared normal");
 
-  apply(state, HOST_ID, { type: "skip_round" }, context);
+  apply(state, HOST_ID, { type: "vote_reroll" }, context);
+  apply(state, PLAYER_IDS[1]!, { type: "vote_reroll" }, context);
   expect(state.round?.normalQuestion).toBe("Fresh normal");
   expect(state.round?.impostorQuestion).toBe("Shared impostor");
 });
@@ -759,7 +774,7 @@ test("roundCount limits match rounds and starting from lobby resets matchRound a
   apply(state, PLAYER_IDS[2], { type: "vote", targetPlayerId: PLAYER_IDS[0] }, context);
   advanceGameDeadline(state, { ...context, now: context.now + 5_000 });
 
-  apply(state, HOST_ID, { type: "next_round" }, context);
+  for (const playerId of PLAYER_IDS) apply(state, playerId, { type: "next_round" }, context);
   expect(state.round?.matchRound).toBe(2);
   submitAnswers(state, context);
   readyAll(state, context);
@@ -791,7 +806,7 @@ test("save_draft preserves typed answers when the answer timer expires without l
   expect(state.round?.answers[PLAYER_IDS[1]]).toBe("—");
 });
 
-test("vote_reroll requires N-1 votes and keeps the skipped normalQuestion in usedNormalQuestions", () => {
+test("vote_reroll toggles and rerolls on a strict majority", () => {
   const state = makeParty();
   const context = makeContext([0, 0, 0, 1, 0, 0]);
   startRound(state, context);
@@ -806,9 +821,198 @@ test("vote_reroll requires N-1 votes and keeps the skipped normalQuestion in use
   expect(state.round?.rerollVoterIds).toEqual([]);
   apply(state, PLAYER_IDS[0], { type: "vote_reroll" }, context);
 
-  // 2nd vote (N-1 = 2 for 3 players) triggers reroll while keeping firstQuestion tracked
+  // The strict majority (2 votes for 3 players) triggers reroll while keeping firstQuestion tracked.
   apply(state, PLAYER_IDS[1], { type: "vote_reroll" }, context);
   expect(state.round?.normalQuestion).not.toBe(firstQuestion);
   expect(state.usedNormalQuestions).toContain(firstQuestion);
   expect(state.round?.rerollVoterIds).toEqual([]);
+});
+
+test("a reroll majority can replace the prompt while a member reconnects", () => {
+  const state = makeParty();
+  const context = makeContext([0, 0, 0, 1, 0, 0]);
+  startRound(state, context);
+  const firstQuestion = state.round!.normalQuestion;
+
+  const disconnectedPlayerId = PLAYER_IDS[2]!;
+  const disconnectedPlayer = state.players.find((player) => player.id === disconnectedPlayerId)!;
+  disconnectedPlayer.connected = false;
+  disconnectedPlayer.disconnectedAt = context.now;
+  const disconnectedContext = {
+    ...context,
+    connectedIds: new Set(PLAYER_IDS.filter((playerId) => playerId !== disconnectedPlayerId)),
+  };
+
+  apply(state, PLAYER_IDS[0], { type: "vote_reroll" }, disconnectedContext);
+  apply(state, PLAYER_IDS[1], { type: "vote_reroll" }, disconnectedContext);
+
+  expect(state.phase).toBe("answering");
+  expect(state.round!.normalQuestion).not.toBe(firstQuestion);
+  expect(state.round?.rerollVoterIds).toEqual([]);
+  expect(state.players.find((player) => player.id === disconnectedPlayerId)?.connected).toBe(false);
+});
+
+test("same-room keeps auto-configured answer reveals manual until everyone is ready", () => {
+  const state = makeParty({
+    settings: { visibility: "private", questionRevealMode: "auto", questionSource: "custom", playMode: "same_room" },
+    customQuestions: [{ id: "custom:one", normalQuestion: "Favourite season?", impostorQuestion: "Favourite month?" }],
+  });
+  const context = makeContext([0, 0]);
+  startRound(state, context);
+  expect(state.round?.impostorId).toBe(HOST_ID);
+
+  submitAnswers(state, context);
+
+  expect(state.phase).toBe("answers");
+  expect(state.settings.questionRevealMode).toBe("auto");
+  expect(state.round?.questionRevealAt).toBeNull();
+  expect(advanceGameDeadline(state, { ...context, now: context.now + 60_000 })).toBe(false);
+  for (const playerId of PLAYER_IDS) {
+    const snapshot = projectParty(state, playerId, new Set(PLAYER_IDS));
+    expect(snapshot.round).not.toHaveProperty("answers");
+    expect(snapshot.round).not.toHaveProperty("normalQuestion");
+    expect(snapshot.round?.canVote).toBe(false);
+  }
+
+  for (const playerId of PLAYER_IDS) {
+    apply(state, playerId, { type: "set_ready", ready: true }, context);
+    if (playerId !== PLAYER_IDS.at(-1)) expect(state.phase).toBe("answers");
+  }
+  expect(state.phase).toBe("voting");
+
+  for (const playerId of PLAYER_IDS) {
+    const snapshot = projectParty(state, playerId, new Set(PLAYER_IDS));
+    expect(snapshot.round).not.toHaveProperty("answers");
+    expect(snapshot.round?.normalQuestion).toBe("Favourite season?");
+    expect(snapshot.round?.canVote).toBe(playerId !== HOST_ID);
+  }
+
+  for (const playerId of PLAYER_IDS.slice(1)) {
+    apply(state, playerId, { type: "vote", targetPlayerId: HOST_ID }, context);
+  }
+  expect(advanceGameDeadline(state, { ...context, now: context.now + 5_000 })).toBe(true);
+  expect(state.phase).toBe("results");
+  for (const playerId of PLAYER_IDS) {
+    const snapshot = projectParty(state, playerId, new Set(PLAYER_IDS));
+    expect(snapshot.round?.answers).toEqual({
+      [PLAYER_IDS[0]]: "answer 1",
+      [PLAYER_IDS[1]]: "answer 2",
+      [PLAYER_IDS[2]]: "answer 3",
+    });
+    expect(snapshot.round?.canVote).toBe(playerId !== HOST_ID);
+  }
+});
+
+test("same-room answer timeouts do not start an automatic reveal timer", () => {
+  const state = makeParty({
+    settings: { visibility: "private", questionRevealMode: "auto", questionSource: "custom", playMode: "same_room", answerTimeSeconds: 10 },
+    customQuestions: [{ id: "custom:one", normalQuestion: "Favourite season?", impostorQuestion: "Favourite month?" }],
+  });
+  const context = makeContext([0, 0]);
+  startRound(state, context);
+  apply(state, PLAYER_IDS[1], { type: "submit_answer", answer: "Already answered" }, context);
+
+  expect(advanceGameDeadline(state, { ...context, now: state.round!.answerDeadlineAt! + 1_999 })).toBe(false);
+  expect(advanceGameDeadline(state, { ...context, now: state.round!.answerDeadlineAt! + 2_000 })).toBe(true);
+  expect(state.phase).toBe("answers");
+  expect(state.round?.questionRevealAt).toBeNull();
+  expect(state.round?.answers[PLAYER_IDS[0]]).toBe("—");
+  expect(advanceGameDeadline(state, { ...context, now: context.now + 300_000 })).toBe(false);
+  expect(state.phase).toBe("answers");
+
+  for (const playerId of PLAYER_IDS) apply(state, playerId, { type: "set_ready", ready: true }, context);
+  expect(state.phase).toBe("voting");
+});
+test("reroll thresholds are strict majorities for 3 through 8 participants", () => {
+  const cases = [[3, 2], [4, 3], [5, 3], [6, 4], [7, 4], [8, 5]] as const;
+  for (const [participantCount, expectedThreshold] of cases) {
+    const state = makeParty({ phase: "answering" });
+    const participantIds = Array.from({ length: participantCount }, (_, index) =>
+      PLAYER_IDS[index] ?? `00000000-0000-4000-8000-${String(index + 1).padStart(12, "0")}`);
+    state.round = {
+      id: "00000000-0000-4000-8000-000000000099",
+      number: 1,
+      participants: participantIds.map((id, index) => ({
+        id,
+        name: `Player ${index + 1}`,
+        colorId: PLAYER_COLORS[index % PLAYER_COLORS.length]!,
+      })),
+      normalQuestion: "Normal question?",
+      impostorQuestion: "Odd question?",
+      impostorId: HOST_ID,
+      answers: {},
+      readyPlayerIds: [],
+      votes: {},
+      questionRevealAt: null,
+    };
+
+    expect(projectParty(state, HOST_ID, new Set(PLAYER_IDS)).round?.rerollThreshold).toBe(expectedThreshold);
+  }
+});
+
+test("vote_reroll reaches its strict majority from three through six players", () => {
+  const cases = [[3, 2], [4, 3], [5, 3], [6, 4]] as const;
+  const colors: ColorId[] = ["coral", "amber", "mint", "cyan", "blue", "violet"];
+  const customQuestions = [
+    { id: "custom:one", normalQuestion: "Normal one?", impostorQuestion: "Odd one?" },
+    { id: "custom:two", normalQuestion: "Normal two?", impostorQuestion: "Odd two?" },
+  ];
+
+  for (const [playerCount, threshold] of cases) {
+    const state = makeParty({
+      settings: { visibility: "private", questionRevealMode: "ready", questionSource: "custom" },
+      customQuestions,
+    });
+    const playerIds = Array.from({ length: playerCount }, (_, index) =>
+      PLAYER_IDS[index] ?? `00000000-0000-4000-8000-${String(index + 1).padStart(12, "0")}`);
+    const template = state.players[0]!;
+    state.players = playerIds.map((id, index) => ({
+      ...template,
+      id,
+      sessionHash: String(index + 1).repeat(64),
+      name: `Player ${index + 1}`,
+      colorId: colors[index]!,
+      joinedAt: index,
+      connected: true,
+      disconnectedAt: null,
+    }));
+    const context = makeContext([0, 0, 0, 0]);
+    context.connectedIds = new Set(playerIds);
+    startRound(state, context);
+    const originalRoundId = state.round!.id;
+
+    for (const playerId of playerIds.slice(0, threshold - 1)) {
+      apply(state, playerId, { type: "vote_reroll" }, context);
+      expect(state.round?.id).toBe(originalRoundId);
+    }
+    expect(state.round?.rerollVoterIds).toHaveLength(threshold - 1);
+    apply(state, playerIds[threshold - 1]!, { type: "vote_reroll" }, context);
+    expect(state.round?.id).not.toBe(originalRoundId);
+    expect(state.round?.rerollVoterIds).toEqual([]);
+  }
+});
+
+test("a disconnected final next-round voter is rejected without recording consent", () => {
+  const state = makeParty();
+  const context = makeContext(Array(8).fill(0));
+  startRound(state, context);
+  submitAnswers(state, context);
+  readyAll(state, context);
+  const impostorId = state.round!.impostorId;
+  for (const playerId of PLAYER_IDS) {
+    if (playerId !== impostorId) apply(state, playerId, { type: "vote", targetPlayerId: impostorId }, context);
+  }
+  expect(advanceGameDeadline(state, { ...context, now: context.now + 5_000 })).toBe(true);
+
+  apply(state, PLAYER_IDS[0], { type: "next_round" }, context);
+  apply(state, PLAYER_IDS[1], { type: "next_round" }, context);
+  const onlineContext = { ...context, connectedIds: new Set(PLAYER_IDS.slice(0, 2)) };
+  const error = caughtPartyError(() =>
+    applyGameAction(state, PLAYER_IDS[2], actionRequest(state, { type: "next_round" }), onlineContext));
+  expect(error.code).toBe("NOT_READY");
+  expect(state.phase).toBe("results");
+  expect(state.round?.nextRoundVoterIds).toEqual([PLAYER_IDS[0], PLAYER_IDS[1]]);
+
+  apply(state, PLAYER_IDS[2], { type: "next_round" }, context);
+  expect(state.phase).toBe("answering");
 });

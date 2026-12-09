@@ -41,7 +41,9 @@ export function projectParty(state: PartyState, viewerId: string, connectedIds: 
     matchRound: round.matchRound ?? 1,
     totalRounds,
     isSpicy: Boolean(round.isSpicy),
-    canVote: viewer.id !== round.impostorId,
+    canVote: viewer.id !== round.impostorId && (
+      state.settings.playMode !== "same_room" || state.phase === "voting" || state.phase === "results"
+    ),
     participants: round.participants.map((participant) => ({ ...participant })),
     privateQuestion: viewer.id === round.impostorId ? round.impostorQuestion : round.normalQuestion,
     myAnswer: Object.hasOwn(round.answers, viewer.id) ? round.answers[viewer.id]! : null,
@@ -50,11 +52,18 @@ export function projectParty(state: PartyState, viewerId: string, connectedIds: 
     questionRevealAt: round.questionRevealAt,
     voteDeadlineAt: round.voteDeadlineAt ?? null,
     rerollVotes: round.rerollVoterIds?.length ?? 0,
-    rerollThreshold: Math.max(1, round.participants.length - 1),
+    rerollThreshold: Math.floor(round.participants.length / 2) + 1,
     myRerollVote: Boolean(round.rerollVoterIds?.includes(viewer.id)),
+    nextRoundVotes: round.nextRoundVoterIds?.length ?? 0,
+    nextRoundThreshold: state.players.length,
+    myNextRoundVote: Boolean(round.nextRoundVoterIds?.includes(viewer.id)),
   };
 
-  if (state.phase === "answers" || state.phase === "question" || state.phase === "voting" || state.phase === "results") {
+  if (
+    state.phase === "results"
+    || (state.settings.playMode !== "same_room"
+      && (state.phase === "answers" || state.phase === "question" || state.phase === "voting"))
+  ) {
     roundSnapshot.answers = { ...round.answers };
   }
   if (state.phase === "question" || state.phase === "voting" || state.phase === "results") {
