@@ -2189,7 +2189,8 @@ input:focus-visible, select:focus-visible, textarea:focus-visible {
   .home-table { padding: 12px; }
   .home-prompt-card { padding: 10px; }
   .party-shell { width: min(calc(100% - 32px), 1440px); height: auto; min-height: 100svh; overflow: visible; }
-  .lobby-layout { flex: 0 0 auto; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto; gap: 14px; }
+  .party-shell.lobby-app-shell { height: auto; min-height: 100svh; overflow: visible; }
+  .lobby-layout { flex: 0 0 auto; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto; gap: 14px; overflow: visible; }
   .player-grid { flex: none; grid-auto-rows: auto; }
   .lobby-sidebar { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: auto auto; align-items: start; gap: 12px; overflow: visible; padding-right: 0; }
   .lobby-actions { grid-column: 1 / -1; }
@@ -2220,6 +2221,8 @@ input:focus-visible, select:focus-visible, textarea:focus-visible {
   .public-section { padding: 14px; }
   .party-shell { width: min(calc(100% - 28px), 1440px); height: auto; min-height: 100svh; padding: 12px 0 18px; overflow: visible; }
   .party-shell > .topbar { min-height: 42px; }
+  .lobby-app-shell > .topbar,
+  .lobby-app-shell > .topbar > div { flex-wrap: wrap; }
   .party-heading { align-items: flex-start; padding: 10px 0; }
   .party-title { font-size: 1.55rem; }
   .party-heading .status-pill { align-self: center; }

@@ -8,8 +8,8 @@ const MUSIC_RELATIVE_VOLUME = 0.12;
 const MUSIC_FADE_DURATION_MS = 220;
 const SOUND_GAINS = {
   draw: 0.24,
-  flip: 0.3,
-  question: 0.36,
+  flip: 0.14,
+  question: 0.18,
   vote: 0.12,
   results: 0.4,
 } as const;
@@ -135,7 +135,8 @@ function playCue(name: keyof typeof SOUND_GAINS): void {
   const volume = getAudioVolume();
   if (volume <= 0) return;
   try {
-    const audio = new Audio(`/audio/${name}.ogg`);
+    const cacheBust = name === "flip" || name === "question" ? "?v=2" : "";
+    const audio = new Audio(`/audio/${name}.ogg${cacheBust}`);
     const relativeVolume = SOUND_GAINS[name];
     audio.preload = "none";
     audio.volume = volume * relativeVolume;

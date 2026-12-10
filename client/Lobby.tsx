@@ -152,7 +152,6 @@ function MusicToggle() {
   const t = getStrings(lang);
   const [enabled, setEnabled] = useMusicEnabled();
 
-  useEffect(() => () => stopLobbyMusic(), []);
 
   const updateMusic = () => {
     if (enabled && !isLobbyMusicPlaying()) {
@@ -898,6 +897,7 @@ function LobbyView({
           </Link>
           <div className="round-party-controls">
             <VoiceToggle />
+            <MusicToggle />
             <LanguageSelect />
             <ConnectionStatus connected={connected} removed={Boolean(removedReason)} />
           </div>
@@ -1104,6 +1104,10 @@ export function PartyPage() {
   const currentPartyCode = party.currentPartyCode !== party.code ? party.currentPartyCode : null;
   const currentParty = useParty(currentPartyCode ?? "");
   const [leavingOther, setLeavingOther] = useState(false);
+  useEffect(() => () => stopLobbyMusic(), [rawCode]);
+  useEffect(() => {
+    if (party.removedReason) stopLobbyMusic();
+  }, [party.removedReason]);
 
   if (party.status === "invalid-code") {
     return (
