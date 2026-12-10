@@ -288,6 +288,10 @@ export interface TranslationStrings {
     advancedSettings: string;
     voiceSynthesizer: string;
     voiceSynthesizerDesc: string;
+    music: string;
+    musicDescription: string;
+    musicOn: string;
+    musicOff: string;
     spicyMode: string;
     spicyModeAria: string;
     spicyOnDesc: string;
@@ -628,6 +632,10 @@ const en: TranslationStrings = {
     advancedSettings: "Advanced settings",
     voiceSynthesizer: "Voice narrator",
     voiceSynthesizerDesc: "Read answers and the real question aloud.",
+    music: "Music",
+    musicDescription: "A quiet loop for the lobby. It plays only while you are waiting here.",
+    musicOn: "On",
+    musicOff: "Off",
     spicyMode: "Spicy mode (18+)",
     spicyModeAria: "Spicy mode",
     spicyOnDesc: "Includes cheeky and adult-leaning prompts.",
@@ -981,6 +989,10 @@ const pl: TranslationStrings = {
     advancedSettings: "Ustawienia zaawansowane",
     voiceSynthesizer: "Syntezator mowy",
     voiceSynthesizerDesc: "Czyta na głos odpowiedzi i prawdziwe pytanie.",
+    music: "Muzyka",
+    musicDescription: "Cicha muzyka w poczekalni. Gra tylko wtedy, gdy jest włączona.",
+    musicOn: "Wł.",
+    musicOff: "Wył.",
     spicyMode: "Tryb pikantny (18+)",
     spicyModeAria: "Tryb pikantny",
     spicyOnDesc: "Zawiera odważniejsze i dorosłe pytania.",
@@ -1333,6 +1345,10 @@ const es: TranslationStrings = {
     advancedSettings: "Ajustes avanzados",
     voiceSynthesizer: "Sintetizador de voz",
     voiceSynthesizerDesc: "Lee en voz alta las respuestas y la pregunta real.",
+    music: "Música",
+    musicDescription: "Música suave en la sala; solo suena mientras esperan aquí.",
+    musicOn: "Activada",
+    musicOff: "Desactivada",
     spicyMode: "Modo picante (18+)",
     spicyModeAria: "Modo picante",
     spicyOnDesc: "Incluye preguntas atrevidas y para adultos.",
@@ -1685,6 +1701,10 @@ const de: TranslationStrings = {
     advancedSettings: "Erweiterte Einstellungen",
     voiceSynthesizer: "Sprachausgabe",
     voiceSynthesizerDesc: "Liest Antworten und die echte Frage laut vor.",
+    music: "Musik",
+    musicDescription: "Leise Wartemusik, solange ihr hier wartet.",
+    musicOn: "An",
+    musicOff: "Aus",
     spicyMode: "Spicy-Modus (18+)",
     spicyModeAria: "Spicy-Modus",
     spicyOnDesc: "Enthält freche und erwachsenere Fragen.",
@@ -2037,6 +2057,10 @@ const fr: TranslationStrings = {
     advancedSettings: "Paramètres avancés",
     voiceSynthesizer: "Synthèse vocale",
     voiceSynthesizerDesc: "Lit à voix haute les réponses et la vraie question.",
+    music: "Musique",
+    musicDescription: "Une musique discrète dans le salon, uniquement pendant l’attente.",
+    musicOn: "Activée",
+    musicOff: "Désactivée",
     spicyMode: "Mode piquant (18+)",
     spicyModeAria: "Mode piquant",
     spicyOnDesc: "Inclut des questions osées et pour adultes.",

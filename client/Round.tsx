@@ -5,10 +5,12 @@ import { getStrings, useLanguage } from "./i18n";
 import type { UsePartyResult } from "./useParty";
 import { PlayerFace } from "./PlayerFace";
 import {
-  playCardFlipSound,
-  playCardSpinSound,
   playCountdownTick,
-  playResultsRevealSound,
+  playCueOncePerKey,
+  playDrawSound,
+  playFlipSound,
+  playQuestionSound,
+  playResultsSound,
   playVoteSound,
 } from "./sfx";
 import { pitchForParticipantIndex, speakText, stopSpeaking, useTtsEnabled } from "./tts";
@@ -338,6 +340,7 @@ export function Round({
   const round = snapshot.round;
   const sameRoom = snapshot.settings.playMode === "same_room";
   const autoQuestionReveal = !sameRoom && snapshot.settings.questionRevealMode === "auto";
+  const mayPlaySharedAudio = !sameRoom || snapshot.hostId === snapshot.selfId;
   const speechLang = snapshot.settings.language ?? lang;
   const [answerState, setAnswerState] = useState(() => ({
     roundId: round?.id ?? null,
@@ -346,6 +349,8 @@ export function Round({
   const [countdownNow, setCountdownNow] = useState(() => Date.now());
   const [questionDrawnRoundId, setQuestionDrawnRoundId] = useState<string | null>(null);
   const [resultsSettledRoundId, setResultsSettledRoundId] = useState<string | null>(null);
+  const lastDrawSoundRoundRef = useRef<string | null>(null);
+  const lastResultsSoundRoundRef = useRef<string | null>(null);
   const [answerReveal, setAnswerReveal] = useState({
     roundId: null as string | null,
     count: 0,
@@ -362,7 +367,7 @@ export function Round({
       setResultsSettledRoundId(null);
       return;
     }
-    playResultsRevealSound();
+    if (mayPlaySharedAudio) playCueOncePerKey(lastResultsSoundRoundRef, round.id, playResultsSound);
     if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
       setResultsSettledRoundId(round.id);
       return;
@@ -370,8 +375,7 @@ export function Round({
     setResultsSettledRoundId(null);
     const timer = window.setTimeout(() => setResultsSettledRoundId(round.id), 550);
     return () => window.clearTimeout(timer);
-  }, [round?.id, snapshot.phase]);
-
+  }, [mayPlaySharedAudio, round?.id, snapshot.phase]);
   useEffect(() => {
     const answerDeadline = snapshot.phase === "answering" ? round?.answerDeadlineAt : null;
     const revealAt =
@@ -399,13 +403,13 @@ export function Round({
       return;
     }
     setQuestionDrawnRoundId(null);
-    playCardSpinSound();
+    if (mayPlaySharedAudio) playCueOncePerKey(lastDrawSoundRoundRef, round.id, playDrawSound);
     const timer = window.setTimeout(() => {
       setQuestionDrawnRoundId(round.id);
-      playCardFlipSound();
+      if (mayPlaySharedAudio) playFlipSound();
     }, QUESTION_DRAW_DURATION_MS);
     return () => window.clearTimeout(timer);
-  }, [round?.id, snapshot.phase]);
+  }, [mayPlaySharedAudio, round?.id, snapshot.phase]);
 
   useEffect(() => {
     if (sameRoom) return;
@@ -443,7 +447,10 @@ export function Round({
   }, []);
 
   useEffect(() => {
-    if (!ttsEnabled || !round) return;
+    if (!ttsEnabled || !round || !mayPlaySharedAudio) {
+      if (!ttsEnabled || !mayPlaySharedAudio) stopSpeaking();
+      return;
+    }
 
     if (
       !sameRoom &&
@@ -477,6 +484,7 @@ export function Round({
   }, [
     answerReveal.count,
     answerReveal.roundId,
+    mayPlaySharedAudio,
     round,
     sameRoom,
     snapshot.phase,
@@ -534,6 +542,11 @@ export function Round({
     round.voteDeadlineAt === null || round.voteDeadlineAt === undefined
       ? null
       : Math.max(0, Math.ceil((round.voteDeadlineAt - countdownNow) / 1_000));
+  const answerTimeWarning =
+    snapshot.phase === "answering" &&
+    answerSeconds !== null &&
+    answerSeconds >= 1 &&
+    answerSeconds <= 3;
   const lastTickSecondRef = useRef<number | null>(null);
   const answerTimeUrgent =
     snapshot.phase === "answering" &&
@@ -542,15 +555,14 @@ export function Round({
     answerSeconds <= 10;
 
   useEffect(() => {
-    if (!answerTimeUrgent || meIsReady || answerSeconds === null) {
+    if (!answerTimeWarning || meIsReady || answerSeconds === null || !mayPlaySharedAudio) {
       lastTickSecondRef.current = null;
       return;
     }
     if (lastTickSecondRef.current === answerSeconds) return;
     lastTickSecondRef.current = answerSeconds;
-    playCountdownTick(answerSeconds <= 3);
-  }, [answerSeconds, answerTimeUrgent, meIsReady]);
-
+    playCountdownTick();
+  }, [answerSeconds, answerTimeWarning, mayPlaySharedAudio, meIsReady]);
   useEffect(() => {
     if (
       !round ||
@@ -589,25 +601,22 @@ export function Round({
             : t.round.votedProgress(votedCount, totalVoters);
   const readinessLabel = sharingInPerson ? t.round.readyToVote : t.round.revealQuestion;
 
+  const lastQuestionCueRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!round || (snapshot.phase !== "question" && snapshot.phase !== "voting") || !mayPlaySharedAudio) return;
+    playCueOncePerKey(lastQuestionCueRef, `${round.id}:question-cue`, playQuestionSound);
+  }, [mayPlaySharedAudio, round?.id, snapshot.phase]);
   const lastRevealSoundRef = useRef<string | null>(null);
   useEffect(() => {
     if (!round) return;
     if (!sameRoom && snapshot.phase === "answers" && answerReveal.roundId === round.id && answerReveal.count > 0) {
-      const key = `${round.id}:flip:${answerReveal.count}`;
-      if (lastRevealSoundRef.current !== key) {
-        lastRevealSoundRef.current = key;
-        playCardFlipSound();
-      }
+      playCueOncePerKey(lastRevealSoundRef, `${round.id}:flip:${answerReveal.count}`, playFlipSound);
       return;
     }
-    if (snapshot.phase === "voting") {
-      const key = `${round.id}:question-flip`;
-      if (lastRevealSoundRef.current !== key) {
-        lastRevealSoundRef.current = key;
-        playCardFlipSound();
-      }
+    if (snapshot.phase === "voting" && mayPlaySharedAudio) {
+      playCueOncePerKey(lastRevealSoundRef, `${round.id}:question-flip`, playFlipSound);
     }
-  }, [answerReveal.count, answerReveal.roundId, round, sameRoom, snapshot.phase]);
+  }, [answerReveal.count, answerReveal.roundId, mayPlaySharedAudio, round, sameRoom, snapshot.phase]);
 
   const submitAnswer = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();

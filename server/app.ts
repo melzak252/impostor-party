@@ -24,6 +24,14 @@ import { translateText } from "./translate";
 const MAX_REQUEST_BYTES = 16 * 1024;
 const COOKIE_MAX_AGE_SECONDS = 30 * 24 * 60 * 60;
 const SESSION_TOKEN_PATTERN = /^[A-Za-z0-9_-]{43}$/;
+const AUDIO_ASSETS: Record<string, true> = {
+  "draw.ogg": true,
+  "flip.ogg": true,
+  "question.ogg": true,
+  "vote.ogg": true,
+  "results.ogg": true,
+  "lobby.ogg": true,
+};
 
 const EmptyBodySchema = z.object({}).strict();
 const CreatePartyBodySchema = z.object({
@@ -296,6 +304,24 @@ export async function createApp(options: AppOptions): Promise<{ url: string; clo
         if (stopping) return new Response("Server shutting down", { status: 503 });
         const url = new URL(request.url);
         const path = url.pathname;
+        if (path.startsWith("/audio/")) {
+          const audioName = path.slice("/audio/".length);
+          if (request.method !== "GET" || !AUDIO_ASSETS[audioName]) {
+            return new Response("Not found", { status: 404 });
+          }
+          const audioDirectory = process.env.NODE_ENV === "production"
+            ? join(process.cwd(), "audio")
+            : join(process.cwd(), "client", "audio");
+          const audioFile = Bun.file(join(audioDirectory, audioName));
+          if (!(await audioFile.exists())) return new Response("Not found", { status: 404 });
+          return new Response(audioFile, {
+            headers: {
+              "Content-Type": "audio/ogg",
+              "Cache-Control": "public, max-age=86400",
+              "X-Content-Type-Options": "nosniff",
+            },
+          });
+        }
         if (
           process.env.NODE_ENV === "production"
           && request.method === "GET"

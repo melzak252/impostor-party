@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import type { SupportedLanguage } from "./i18n";
-import { getAudioVolume } from "./sfx";
+import { getAudioVolume, subscribeToAudioVolumeChange } from "./sfx";
 
 const TTS_STORAGE_KEY = "impostor_tts_enabled";
 const TTS_EVENT = "impostor-tts-change";
@@ -17,6 +17,13 @@ let currentAudio: HTMLAudioElement | null = null;
 const audioQueue: Array<{ text: string; lang: SupportedLanguage }> = [];
 let isPlayingAudio = false;
 let speechGeneration = 0;
+subscribeToAudioVolumeChange((volume) => {
+  if (volume <= 0) {
+    stopSpeaking();
+  } else if (currentAudio) {
+    currentAudio.volume = volume;
+  }
+});
 
 function isWebSpeechSupported(): boolean {
   return (
@@ -120,7 +127,7 @@ function pickVoiceForLanguage(lang: SupportedLanguage): SpeechSynthesisVoice | n
 }
 
 function speakWithWebSpeech(text: string, lang: SupportedLanguage, interrupt = false): void {
-  if (!isWebSpeechSupported()) return;
+  if (!isWebSpeechSupported() || getAudioVolume() <= 0) return;
   try {
     if (interrupt) {
       window.speechSynthesis.cancel();
@@ -132,7 +139,6 @@ function speakWithWebSpeech(text: string, lang: SupportedLanguage, interrupt = f
     utterance.rate = 1.15;
     utterance.volume = getAudioVolume();
     utterance.pitch = 1;
-    utterance.volume = 1;
     window.speechSynthesis.speak(utterance);
   } catch {
     // Ignore browser speech synthesis errors
@@ -141,6 +147,10 @@ function speakWithWebSpeech(text: string, lang: SupportedLanguage, interrupt = f
 
 function playNextQueuedAudio(generation: number): void {
   if (generation !== speechGeneration) return;
+  if (getAudioVolume() <= 0) {
+    stopSpeaking();
+    return;
+  }
   const next = audioQueue.shift();
   if (!next) {
     isPlayingAudio = false;
@@ -222,7 +232,7 @@ export function speakText(
     rate?: number;
   },
 ): void {
-  if (!isTtsSupported()) return;
+  if (!isTtsSupported() || getAudioVolume() <= 0) return;
   const trimmed = text.trim();
   if (!trimmed) return;
 

@@ -2,7 +2,23 @@ import { useCallback, useEffect, useState } from "react";
 
 const VOLUME_STORAGE_KEY = "impostor_audio_volume";
 const VOLUME_EVENT = "impostor-volume-change";
+const MUSIC_STORAGE_KEY = "impostor_music_enabled";
+const MUSIC_EVENT = "impostor-music-change";
+const MUSIC_RELATIVE_VOLUME = 0.12;
+const MUSIC_FADE_DURATION_MS = 220;
+const SOUND_GAINS = {
+  draw: 0.24,
+  flip: 0.3,
+  question: 0.36,
+  vote: 0.12,
+  results: 0.4,
+} as const;
+
 let sharedAudioCtx: AudioContext | null = null;
+const activeEffects = new Map<HTMLAudioElement, number>();
+let lobbyMusicAudio: HTMLAudioElement | null = null;
+let lobbyMusicFadeTimer: number | null = null;
+let lobbyMusicGain = 1;
 
 export function getAudioVolume(): number {
   if (typeof window === "undefined") return 0.7;
@@ -17,6 +33,15 @@ export function getAudioVolume(): number {
   }
 }
 
+function applyPlaybackVolume(volume: number): void {
+  for (const [audio, relativeVolume] of activeEffects) {
+    audio.volume = volume * relativeVolume;
+  }
+  if (lobbyMusicAudio) {
+    lobbyMusicAudio.volume = volume * MUSIC_RELATIVE_VOLUME * lobbyMusicGain;
+  }
+}
+
 export function setAudioVolume(next: number): void {
   const clamped = Math.max(0, Math.min(1, next));
   try {
@@ -25,8 +50,19 @@ export function setAudioVolume(next: number): void {
     // Ignore storage quota / privacy mode errors.
   }
   if (typeof window !== "undefined") {
+    applyPlaybackVolume(clamped);
     window.dispatchEvent(new CustomEvent(VOLUME_EVENT, { detail: clamped }));
   }
+}
+
+export function subscribeToAudioVolumeChange(listener: (volume: number) => void): () => void {
+  if (typeof window === "undefined") return () => {};
+  const handleChange = (event: Event) => {
+    const detail = (event as CustomEvent<unknown>).detail;
+    listener(typeof detail === "number" ? detail : getAudioVolume());
+  };
+  window.addEventListener(VOLUME_EVENT, handleChange);
+  return () => window.removeEventListener(VOLUME_EVENT, handleChange);
 }
 
 export function useAudioVolume(): [number, (next: number) => void] {
@@ -65,28 +101,16 @@ function resumeCtx(ctx: AudioContext): void {
   }
 }
 
-function playTone(
-  ctx: AudioContext,
-  freq: number,
-  endFreq: number,
-  duration: number,
-  gainPeak: number,
-  type: OscillatorType = "sine",
-  offset = 0,
-): void {
-  const vol = getAudioVolume();
-  if (vol <= 0) return;
-  const scaledPeak = gainPeak * vol;
+function playTone(ctx: AudioContext, frequency: number, duration: number, gainPeak: number): void {
+  const volume = getAudioVolume();
+  if (volume <= 0) return;
   const osc = ctx.createOscillator();
   const gain = ctx.createGain();
-  const start = ctx.currentTime + offset;
-  osc.type = type;
-  osc.frequency.setValueAtTime(freq, start);
-  if (endFreq !== freq) {
-    osc.frequency.exponentialRampToValueAtTime(Math.max(40, endFreq), start + duration);
-  }
+  const start = ctx.currentTime;
+  osc.type = "sine";
+  osc.frequency.setValueAtTime(frequency, start);
   gain.gain.setValueAtTime(0.001, start);
-  gain.gain.linearRampToValueAtTime(scaledPeak, start + 0.01);
+  gain.gain.linearRampToValueAtTime(gainPeak * volume, start + 0.01);
   gain.gain.exponentialRampToValueAtTime(0.001, start + duration);
   osc.connect(gain);
   gain.connect(ctx.destination);
@@ -94,62 +118,175 @@ function playTone(
   osc.stop(start + duration + 0.01);
 }
 
-export function playCountdownTick(finalStretch: boolean): void {
+export function playCountdownTick(): void {
+  if (getAudioVolume() <= 0) return;
   const ctx = getAudioContext();
   if (!ctx) return;
   try {
     resumeCtx(ctx);
-    playTone(ctx, finalStretch ? 960 : 720, finalStretch ? 960 : 720, 0.11, finalStretch ? 0.22 : 0.16, "sine");
+    playTone(ctx, 960, 0.11, 0.14);
   } catch {
     // Ignore autoplay/WebAudio restrictions.
   }
 }
 
-export function playCardSpinSound(): void {
-  const ctx = getAudioContext();
-  if (!ctx) return;
+function playCue(name: keyof typeof SOUND_GAINS): void {
+  if (typeof window === "undefined" || typeof Audio === "undefined") return;
+  const volume = getAudioVolume();
+  if (volume <= 0) return;
   try {
-    resumeCtx(ctx);
-    const steps = [0, 0.14, 0.28, 0.44, 0.62, 0.84];
-    for (let i = 0; i < steps.length; i += 1) {
-      playTone(ctx, 320 + i * 35, 220, 0.06, 0.08, "triangle", steps[i]!);
-    }
+    const audio = new Audio(`/audio/${name}.ogg`);
+    const relativeVolume = SOUND_GAINS[name];
+    audio.preload = "none";
+    audio.volume = volume * relativeVolume;
+    activeEffects.set(audio, relativeVolume);
+    const release = () => activeEffects.delete(audio);
+    audio.addEventListener("ended", release, { once: true });
+    audio.addEventListener("error", release, { once: true });
+    void audio.play().catch(release);
   } catch {
-    // Ignore autoplay/WebAudio restrictions.
+    // Ignore unavailable audio assets and autoplay restrictions.
   }
 }
 
-export function playCardFlipSound(): void {
-  const ctx = getAudioContext();
-  if (!ctx) return;
-  try {
-    resumeCtx(ctx);
-    playTone(ctx, 360, 740, 0.14, 0.14, "triangle");
-  } catch {
-    // Ignore autoplay/WebAudio restrictions.
-  }
+export function playDrawSound(): void {
+  playCue("draw");
+}
+
+export function playFlipSound(): void {
+  playCue("flip");
+}
+
+export function playQuestionSound(): void {
+  playCue("question");
 }
 
 export function playVoteSound(): void {
-  const ctx = getAudioContext();
-  if (!ctx) return;
+  playCue("vote");
+}
+
+export function playResultsSound(): void {
+  playCue("results");
+}
+
+export function playCueOncePerKey(
+  lastKeyRef: { current: string | null },
+  key: string,
+  play: () => void,
+): void {
+  if (lastKeyRef.current === key) return;
+  lastKeyRef.current = key;
+  play();
+}
+function clearLobbyMusicFade(): void {
+  if (lobbyMusicFadeTimer !== null && typeof window !== "undefined") {
+    window.clearInterval(lobbyMusicFadeTimer);
+  }
+  lobbyMusicFadeTimer = null;
+}
+
+function releaseLobbyMusic(audio: HTMLAudioElement): void {
+  audio.pause();
+  audio.removeAttribute("src");
+  audio.load();
+  if (lobbyMusicAudio === audio) lobbyMusicAudio = null;
+}
+
+export function startLobbyMusic(): void {
+  if (typeof window === "undefined" || typeof Audio === "undefined") return;
+  clearLobbyMusicFade();
+  lobbyMusicGain = 1;
+  if (lobbyMusicAudio) {
+    applyPlaybackVolume(getAudioVolume());
+    if (lobbyMusicAudio.paused) {
+      const audio = lobbyMusicAudio;
+      void audio.play().catch(() => releaseLobbyMusic(audio));
+    }
+    return;
+  }
+
+  const audio = new Audio("/audio/lobby.ogg");
+  audio.preload = "none";
+  audio.loop = true;
+  lobbyMusicAudio = audio;
+  applyPlaybackVolume(getAudioVolume());
+  void audio.play().catch(() => releaseLobbyMusic(audio));
+}
+export function isLobbyMusicPlaying(): boolean {
+  return lobbyMusicAudio !== null && !lobbyMusicAudio.paused;
+}
+
+export function stopLobbyMusic(): void {
+  const audio = lobbyMusicAudio;
+  if (!audio) return;
+  if (typeof window === "undefined") {
+    releaseLobbyMusic(audio);
+    return;
+  }
+  clearLobbyMusicFade();
+  const startGain = lobbyMusicGain;
+  const startedAt = Date.now();
+  lobbyMusicFadeTimer = window.setInterval(() => {
+    const elapsed = Date.now() - startedAt;
+    lobbyMusicGain = startGain * Math.max(0, 1 - elapsed / MUSIC_FADE_DURATION_MS);
+    applyPlaybackVolume(getAudioVolume());
+    if (elapsed >= MUSIC_FADE_DURATION_MS) {
+      clearLobbyMusicFade();
+      lobbyMusicGain = 1;
+      releaseLobbyMusic(audio);
+    }
+  }, 25);
+}
+
+export function getMusicEnabled(): boolean {
+  if (typeof window === "undefined") return false;
   try {
-    resumeCtx(ctx);
-    playTone(ctx, 480, 640, 0.09, 0.14, "sine");
+    return localStorage.getItem(MUSIC_STORAGE_KEY) === "true";
   } catch {
-    // Ignore autoplay/WebAudio restrictions.
+    return false;
   }
 }
 
-export function playResultsRevealSound(): void {
-  const ctx = getAudioContext();
-  if (!ctx) return;
+export function setMusicEnabled(enabled: boolean): void {
   try {
-    resumeCtx(ctx);
-    playTone(ctx, 523.25, 523.25, 0.18, 0.12, "triangle", 0);
-    playTone(ctx, 659.25, 659.25, 0.18, 0.12, "triangle", 0.09);
-    playTone(ctx, 783.99, 783.99, 0.28, 0.14, "triangle", 0.18);
+    localStorage.setItem(MUSIC_STORAGE_KEY, String(enabled));
   } catch {
-    // Ignore autoplay/WebAudio restrictions.
+    // Ignore storage quota / privacy mode errors.
   }
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new CustomEvent(MUSIC_EVENT, { detail: enabled }));
+  }
+}
+
+export function useMusicEnabled(): [boolean, (enabled: boolean) => void] {
+  const [enabled, setEnabled] = useState<boolean>(() => getMusicEnabled());
+  useEffect(() => {
+    const handleEvent = (event: Event) => {
+      const detail = (event as CustomEvent<unknown>).detail;
+      if (typeof detail === "boolean") setEnabled(detail);
+    };
+    const handleStorage = (event: StorageEvent) => {
+      if (event.key === MUSIC_STORAGE_KEY) setEnabled(event.newValue === "true");
+    };
+    window.addEventListener(MUSIC_EVENT, handleEvent);
+    window.addEventListener("storage", handleStorage);
+    return () => {
+      window.removeEventListener(MUSIC_EVENT, handleEvent);
+      window.removeEventListener("storage", handleStorage);
+    };
+  }, []);
+  const update = useCallback((next: boolean) => {
+    setEnabled(next);
+    setMusicEnabled(next);
+  }, []);
+  return [enabled, update];
+}
+
+if (typeof window !== "undefined") {
+  window.addEventListener("storage", (event) => {
+    if (event.key !== VOLUME_STORAGE_KEY) return;
+    const volume = getAudioVolume();
+    applyPlaybackVolume(volume);
+    window.dispatchEvent(new CustomEvent(VOLUME_EVENT, { detail: volume }));
+  });
 }

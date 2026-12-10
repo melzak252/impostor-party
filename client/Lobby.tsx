@@ -1,4 +1,4 @@
-import { useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import type { ColorId, PartySettings, PartySnapshot, PlayerSnapshot } from "../shared/protocol";
 import { COLOR_PALETTE } from "../shared/protocol";
@@ -12,7 +12,7 @@ import {
 } from "./i18n";
 import { PlayerFace } from "./PlayerFace";
 import { Round } from "./Round";
-import { useAudioVolume } from "./sfx";
+import { isLobbyMusicPlaying, startLobbyMusic, stopLobbyMusic, useAudioVolume, useMusicEnabled } from "./sfx";
 import { isTtsSupported, useTtsEnabled } from "./tts";
 import { useParty, type UsePartyResult } from "./useParty";
 
@@ -147,8 +147,40 @@ function VoiceToggle() {
     </div>
   );
 }
+function MusicToggle() {
+  const [lang] = useLanguage();
+  const t = getStrings(lang);
+  const [enabled, setEnabled] = useMusicEnabled();
 
-function TopBar() {
+  useEffect(() => () => stopLobbyMusic(), []);
+
+  const updateMusic = () => {
+    if (enabled && !isLobbyMusicPlaying()) {
+      startLobbyMusic();
+      return;
+    }
+    const next = !enabled;
+    setEnabled(next);
+    if (next) startLobbyMusic();
+    else stopLobbyMusic();
+  };
+
+  return (
+    <button
+      className="quiet-button"
+      type="button"
+      title={t.lobby.musicDescription}
+      aria-label={`${t.lobby.music}: ${enabled ? t.lobby.musicOn : t.lobby.musicOff}`}
+      aria-pressed={enabled}
+      onClick={updateMusic}
+    >
+      {t.lobby.music}: {enabled ? t.lobby.musicOn : t.lobby.musicOff}
+    </button>
+  );
+}
+
+
+function TopBar({ showMusic = false }: { showMusic?: boolean }) {
   const [lang] = useLanguage();
   const t = getStrings(lang);
   return (
@@ -159,6 +191,7 @@ function TopBar() {
       </Link>
       <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
         <span className="eyebrow">{t.lobby.eyebrow}</span>
+        {showMusic && <MusicToggle />}
         <LanguageSelect />
       </div>
     </header>
@@ -871,7 +904,7 @@ function LobbyView({
         </header>
       ) : (
         <>
-          <TopBar />
+          <TopBar showMusic />
           <section className="party-heading">
             <div>
               <p className="eyebrow">{snapshot.settings.visibility === "private" ? t.lobby.privateRoom : t.lobby.publicRoom}</p>

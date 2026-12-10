@@ -23,6 +23,21 @@ test("createApp serves the React entry on direct invitation routes and closes cl
     await rm(directory, { recursive: true, force: true });
   }
 });
+test("audio routes serve local Ogg files with an allowlisted MIME type", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "impostor-audio-"));
+  const app = await createApp({ port: 0, hostname: "127.0.0.1", dbPath: join(directory, "party.sqlite") });
+  try {
+    const audio = await fetch(new URL("/audio/draw.ogg", app.url));
+    expect(audio.status).toBe(200);
+    expect(audio.headers.get("content-type")).toBe("audio/ogg");
+    expect((await audio.arrayBuffer()).byteLength).toBeGreaterThan(0);
+    expect((await fetch(new URL("/audio/unlisted.ogg", app.url))).status).toBe(404);
+  } finally {
+    await app.close();
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
 
 test("suggestion box queues submissions and ADMIN_TOKEN approves them into the catalog", async () => {
   const directory = await mkdtemp(join(tmpdir(), "impostor-suggestions-"));

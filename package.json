@@ -1,11 +1,11 @@
 {
   "name": "impostor-party",
-  "version": "1.3.1",
+  "version": "1.4.0",
   "private": true,
   "type": "module",
   "scripts": {
     "dev": "bun --watch server/index.ts",
-    "build": "original=$(mktemp) && cp client/index.html \"$original\" && trap 'cp \"$original\" client/index.html; rm -f \"$original\"' EXIT && bun build --target=bun --production --outdir=dist --public-path=/ ./server/index.ts && cp client/index.html dist/index.html",
+    "build": "original=$(mktemp) && cp client/index.html \"$original\" && trap 'cp \"$original\" client/index.html; rm -f \"$original\"' EXIT && bun build --target=bun --production --outdir=dist --public-path=/ ./server/index.ts && cp client/index.html dist/index.html && mkdir -p dist/audio && cp client/audio/draw.ogg client/audio/flip.ogg client/audio/question.ogg client/audio/vote.ogg client/audio/results.ogg client/audio/lobby.ogg dist/audio/",
     "start": "cd dist && NODE_ENV=production bun index.js",
     "typecheck": "tsc --noEmit",
     "preview:question": "bun run scripts/preview-question.ts",
