@@ -19,7 +19,8 @@ WORKDIR /app/dist
 ENV NODE_ENV=production \
     HOST=0.0.0.0 \
     PORT=3000 \
-    DATABASE_PATH=/data/impostor.sqlite
+    APP_EDITION=web \
+    DATA_DIRECTORY=/data
 
 RUN mkdir -p /data && chown bun:bun /data
 COPY --chown=bun:bun --from=builder /app/dist ./

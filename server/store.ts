@@ -2,9 +2,12 @@ import { Database } from "bun:sqlite";
 import { z } from "zod";
 import {
   QuestionTopicIdSchema,
+  type AppEdition,
   type GameLanguage,
   type QuestionSuggestion,
   type QuestionTopicId,
+  type SafetyReportKind,
+  type SafetyReportStatus,
   type SuggestionStatus,
 } from "../shared/protocol";
 import type { PartyState } from "./model";
@@ -73,7 +76,11 @@ const PartyDocumentSchema = z.object({
     roundPoints: z.record(z.string().uuid(), z.number().int().nonnegative()).optional(),
   }).strict().nullable(),
   bannedSessionHashes: z.array(z.string().regex(/^[a-f0-9]{64}$/)),
-  notice: z.object({ type: z.literal("round_cancelled"), playerName: z.string() }).strict().nullable(),
+  notice: z.object({
+    type: z.literal("round_cancelled"),
+    playerName: z.string(),
+    playerId: z.string().uuid().optional(),
+  }).strict().nullable(),
 }).strict().superRefine((state, context) => {
   const playerIds = state.players.map((player) => player.id);
   const sessionHashes = state.players.map((player) => player.sessionHash);
@@ -109,38 +116,135 @@ const PartyDocumentSchema = z.object({
   }
 });
 
-export interface SessionRecord { tokenHash: string; expiresAt: number }
+export interface SessionRecord { tokenHash: string; expiresAt: number; acceptedTermsVersion: string | null }
 export interface MembershipRecord { sessionHash: string; partyId: string; playerId: string }
+export interface ParticipationRecord { sessionHash: string; partyId: string; playerId: string }
+export interface BlockRecord { id: string; playerName: string }
+export interface SafetyReportRecord {
+  id: string;
+  kind: SafetyReportKind;
+  reporterSessionHash: string;
+  partyId: string;
+  targetSessionHash: string | null;
+  targetPlayerId: string | null;
+  playerName: string;
+  text: string;
+  createdAt: number;
+  status: SafetyReportStatus;
+}
+
+function tableExists(db: Database, name: string): boolean {
+  return Boolean(db.query("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(name));
+}
+
+function columnExists(db: Database, table: string, column: string): boolean {
+  return (db.query(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>).some((item) => item.name === column);
+}
+
+const SAFETY_SCHEMA_SQL = `CREATE TABLE IF NOT EXISTS blocks(
+  id TEXT PRIMARY KEY,
+  blocker_session_hash TEXT NOT NULL REFERENCES sessions(token_hash) ON DELETE CASCADE,
+  blocked_session_hash TEXT NOT NULL REFERENCES sessions(token_hash) ON DELETE CASCADE,
+  player_name TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  UNIQUE(blocker_session_hash, blocked_session_hash)
+);
+CREATE INDEX IF NOT EXISTS blocks_blocked_idx ON blocks(blocked_session_hash);
+CREATE TABLE IF NOT EXISTS session_participation(
+  session_hash TEXT NOT NULL REFERENCES sessions(token_hash) ON DELETE CASCADE,
+  party_id TEXT NOT NULL REFERENCES parties(id) ON DELETE CASCADE,
+  player_id TEXT NOT NULL,
+  PRIMARY KEY(session_hash, party_id, player_id)
+);
+CREATE INDEX IF NOT EXISTS participation_party_idx ON session_participation(party_id);
+CREATE TABLE IF NOT EXISTS safety_reports(
+  id TEXT PRIMARY KEY,
+  kind TEXT NOT NULL CHECK(kind IN ('player','answer','room')),
+  reporter_session_hash TEXT NOT NULL REFERENCES sessions(token_hash) ON DELETE CASCADE,
+  target_session_hash TEXT REFERENCES sessions(token_hash) ON DELETE CASCADE,
+  target_player_id TEXT,
+  party_id TEXT NOT NULL,
+  player_name TEXT NOT NULL,
+  text TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  status TEXT NOT NULL CHECK(status IN ('pending','resolved','dismissed'))
+);
+CREATE INDEX IF NOT EXISTS reports_created_idx ON safety_reports(created_at);
+CREATE INDEX IF NOT EXISTS reports_status_idx ON safety_reports(status, created_at);
+CREATE INDEX IF NOT EXISTS reports_target_idx ON safety_reports(target_session_hash);
+`;
 
 export class PartyStore {
   readonly db: Database;
-  constructor(path: string) {
+  constructor(path: string, edition: AppEdition = "web") {
     this.db = new Database(path, { create: true });
     try {
       this.db.exec("PRAGMA foreign_keys = ON;");
       const versionRow = this.db.query("PRAGMA user_version").get() as { user_version: number } | null;
       const version = Number(versionRow?.user_version ?? 0);
-      if (version !== 0 && version !== 1) throw new Error(`Unsupported database schema version ${version}; expected 1`);
-      if (version === 0) {
-        const existingTable = this.db.query("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' LIMIT 1").get() as { name: string } | null;
-        if (existingTable) throw new Error(`Database contains table "${existingTable.name}" but has no supported schema version`);
+      if (version !== 0 && version !== 1 && version !== 2) throw new Error(`Unsupported database schema version ${version}; expected 2`);
+      const existingTable = this.db.query("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' LIMIT 1").get() as { name: string } | null;
+      if (version === 0 && existingTable) {
+        throw new Error(`Database contains table "${existingTable.name}" but has no supported schema version`);
       }
-      if (path !== ":memory:") this.db.exec("PRAGMA journal_mode = WAL;");
-      this.db.exec(`CREATE TABLE IF NOT EXISTS sessions(token_hash TEXT PRIMARY KEY, expires_at INTEGER NOT NULL);
-        CREATE TABLE IF NOT EXISTS parties(id TEXT PRIMARY KEY, code TEXT UNIQUE NOT NULL, state_json TEXT NOT NULL, updated_at INTEGER NOT NULL);
-        CREATE TABLE IF NOT EXISTS memberships(session_hash TEXT PRIMARY KEY REFERENCES sessions(token_hash), party_id TEXT NOT NULL REFERENCES parties(id) ON DELETE CASCADE, player_id TEXT NOT NULL, UNIQUE(party_id, player_id));
-        CREATE TABLE IF NOT EXISTS question_suggestions(
-          id TEXT PRIMARY KEY,
-          topic TEXT NOT NULL,
-          language TEXT NOT NULL,
-          spicy INTEGER NOT NULL,
-          text TEXT NOT NULL,
-          status TEXT NOT NULL,
-          session_hash TEXT,
-          created_at INTEGER NOT NULL,
-          reviewed_at INTEGER
-        );
-        PRAGMA user_version = 1;`);
+
+      const hasMetadata = tableExists(this.db, "app_metadata");
+      const marker = hasMetadata
+        ? (this.db.query("SELECT value FROM app_metadata WHERE key = 'edition'").get() as { value: string } | null)?.value
+        : undefined;
+      if (version === 2) {
+        if (marker !== edition) throw new Error(`Database edition marker is ${marker ?? "missing"}; requested ${edition}`);
+        if (path !== ":memory:") this.db.exec("PRAGMA journal_mode = WAL;");
+        return;
+      }
+
+      if (version === 1) {
+        const existingEdition = marker ?? "web";
+        if (existingEdition !== edition) throw new Error(`Database edition marker is ${existingEdition}; requested ${edition}`);
+        if (path !== ":memory:") this.db.exec("PRAGMA journal_mode = WAL;");
+        this.db.transaction(() => {
+          if (!hasMetadata) this.db.exec("CREATE TABLE app_metadata(key TEXT PRIMARY KEY, value TEXT NOT NULL);");
+          if (!columnExists(this.db, "sessions", "accepted_terms_version")) {
+            this.db.exec("ALTER TABLE sessions ADD COLUMN accepted_terms_version TEXT;");
+          }
+          this.db.exec(SAFETY_SCHEMA_SQL);
+          this.db.query("INSERT OR IGNORE INTO app_metadata(key, value) VALUES('edition', ?)").run(existingEdition);
+          this.db.exec(`INSERT OR IGNORE INTO session_participation(session_hash,party_id,player_id)
+            SELECT session_hash,party_id,player_id FROM memberships;
+            PRAGMA user_version = 2;`);
+        })();
+      } else {
+        if (path !== ":memory:") this.db.exec("PRAGMA journal_mode = WAL;");
+        this.db.transaction(() => {
+          this.db.exec(`CREATE TABLE sessions(
+              token_hash TEXT PRIMARY KEY,
+              expires_at INTEGER NOT NULL,
+              accepted_terms_version TEXT
+            );
+            CREATE TABLE parties(id TEXT PRIMARY KEY, code TEXT UNIQUE NOT NULL, state_json TEXT NOT NULL, updated_at INTEGER NOT NULL);
+            CREATE TABLE memberships(
+              session_hash TEXT PRIMARY KEY REFERENCES sessions(token_hash) ON DELETE CASCADE,
+              party_id TEXT NOT NULL REFERENCES parties(id) ON DELETE CASCADE,
+              player_id TEXT NOT NULL,
+              UNIQUE(party_id, player_id)
+            );
+            CREATE TABLE question_suggestions(
+              id TEXT PRIMARY KEY,
+              topic TEXT NOT NULL,
+              language TEXT NOT NULL,
+              spicy INTEGER NOT NULL,
+              text TEXT NOT NULL,
+              status TEXT NOT NULL,
+              session_hash TEXT,
+              created_at INTEGER NOT NULL,
+              reviewed_at INTEGER
+            );
+            CREATE TABLE app_metadata(key TEXT PRIMARY KEY, value TEXT NOT NULL);
+            ${SAFETY_SCHEMA_SQL}`);
+          this.db.query("INSERT INTO app_metadata(key, value) VALUES(?, ?)").run("edition", edition);
+          this.db.exec("PRAGMA user_version = 2;");
+        })();
+      }
     } catch (error) {
       this.db.close();
       throw error;
@@ -148,18 +252,21 @@ export class PartyStore {
   }
   transaction<T>(operation: () => T): T { return this.db.transaction(operation)(); }
   getSession(tokenHash: string): SessionRecord | null {
-    const row = this.db.query("SELECT token_hash, expires_at FROM sessions WHERE token_hash = ?").get(tokenHash) as { token_hash: string; expires_at: number } | null;
-    return row ? { tokenHash: row.token_hash, expiresAt: row.expires_at } : null;
+    const row = this.db.query("SELECT token_hash, expires_at, accepted_terms_version FROM sessions WHERE token_hash = ?").get(tokenHash) as { token_hash: string; expires_at: number; accepted_terms_version: string | null } | null;
+    return row ? { tokenHash: row.token_hash, expiresAt: row.expires_at, acceptedTermsVersion: row.accepted_terms_version } : null;
   }
   putSession(tokenHash: string, expiresAt: number): void {
-    this.db.query("INSERT INTO sessions(token_hash,expires_at) VALUES(?,?) ON CONFLICT(token_hash) DO UPDATE SET expires_at=excluded.expires_at").run(tokenHash, expiresAt);
+    this.db.query("INSERT INTO sessions(token_hash,expires_at,accepted_terms_version) VALUES(?,?,NULL) ON CONFLICT(token_hash) DO UPDATE SET expires_at=excluded.expires_at").run(tokenHash, expiresAt);
   }
   insertSession(tokenHash: string, expiresAt: number): void {
-    this.db.query("INSERT INTO sessions(token_hash,expires_at) VALUES(?,?)").run(tokenHash, expiresAt);
+    this.db.query("INSERT INTO sessions(token_hash,expires_at,accepted_terms_version) VALUES(?,?,NULL)").run(tokenHash, expiresAt);
+  }
+  setAcceptedTermsVersion(tokenHash: string, version: string): void {
+    this.db.query("UPDATE sessions SET accepted_terms_version = ? WHERE token_hash = ?").run(version, tokenHash);
   }
   listExpiredSessions(now: number): SessionRecord[] {
-    const rows = this.db.query("SELECT token_hash, expires_at FROM sessions WHERE expires_at <= ?").all(now) as Array<{ token_hash: string; expires_at: number }>;
-    return rows.map(row => ({ tokenHash: row.token_hash, expiresAt: row.expires_at }));
+    const rows = this.db.query("SELECT token_hash, expires_at, accepted_terms_version FROM sessions WHERE expires_at <= ?").all(now) as Array<{ token_hash: string; expires_at: number; accepted_terms_version: string | null }>;
+    return rows.map(row => ({ tokenHash: row.token_hash, expiresAt: row.expires_at, acceptedTermsVersion: row.accepted_terms_version }));
   }
   deleteSession(tokenHash: string): void { this.db.query("DELETE FROM sessions WHERE token_hash = ?").run(tokenHash); }
   getMembership(sessionHash: string): MembershipRecord | null {
@@ -196,6 +303,72 @@ export class PartyStore {
     const rows = this.db.query("SELECT state_json FROM parties").all() as Array<{ state_json: string }>;
     return rows.map(row => { try { return PartyDocumentSchema.parse(JSON.parse(row.state_json)) as PartyState; } catch (error) { throw new Error(`Corrupt stored party: ${error instanceof Error ? error.message : String(error)}`); } });
   }
+  listParticipationForSession(sessionHash: string): ParticipationRecord[] {
+    const rows = this.db.query("SELECT session_hash, party_id, player_id FROM session_participation WHERE session_hash = ?").all(sessionHash) as Array<{ session_hash: string; party_id: string; player_id: string }>;
+    return rows.map((row) => ({ sessionHash: row.session_hash, partyId: row.party_id, playerId: row.player_id }));
+  }
+  recordParticipation(sessionHash: string, partyId: string, playerId: string): void {
+    this.db.query("INSERT OR IGNORE INTO session_participation(session_hash,party_id,player_id) VALUES(?,?,?)").run(sessionHash, partyId, playerId);
+  }
+  listBlocks(blockerSessionHash: string): BlockRecord[] {
+    const rows = this.db.query("SELECT id, player_name FROM blocks WHERE blocker_session_hash = ? ORDER BY created_at DESC").all(blockerSessionHash) as Array<{ id: string; player_name: string }>;
+    return rows.map((row) => ({ id: row.id, playerName: row.player_name }));
+  }
+  getBlock(blockerSessionHash: string, blockedSessionHash: string): BlockRecord | null {
+    const row = this.db.query("SELECT id, player_name FROM blocks WHERE blocker_session_hash = ? AND blocked_session_hash = ?").get(blockerSessionHash, blockedSessionHash) as { id: string; player_name: string } | null;
+    return row ? { id: row.id, playerName: row.player_name } : null;
+  }
+  createBlock(id: string, blockerSessionHash: string, blockedSessionHash: string, playerName: string, createdAt: number): BlockRecord {
+    this.db.query("INSERT INTO blocks(id,blocker_session_hash,blocked_session_hash,player_name,created_at) VALUES(?,?,?,?,?) ON CONFLICT(blocker_session_hash,blocked_session_hash) DO NOTHING")
+      .run(id, blockerSessionHash, blockedSessionHash, playerName, createdAt);
+    return this.getBlock(blockerSessionHash, blockedSessionHash)!;
+  }
+  hasBlockEitherDirection(firstSessionHash: string, secondSessionHash: string): boolean {
+    return Boolean(this.db.query(`SELECT 1 FROM blocks
+      WHERE (blocker_session_hash = ? AND blocked_session_hash = ?)
+         OR (blocker_session_hash = ? AND blocked_session_hash = ?) LIMIT 1`)
+      .get(firstSessionHash, secondSessionHash, secondSessionHash, firstSessionHash));
+  }
+  deleteBlock(blockerSessionHash: string, id: string): boolean {
+    return this.db.query("DELETE FROM blocks WHERE blocker_session_hash = ? AND id = ?").run(blockerSessionHash, id).changes > 0;
+  }
+  createReport(report: SafetyReportRecord): void {
+    this.db.query(`INSERT INTO safety_reports(
+      id,kind,reporter_session_hash,target_session_hash,target_player_id,party_id,player_name,text,created_at,status
+    ) VALUES(?,?,?,?,?,?,?,?,?,?)`).run(
+      report.id, report.kind, report.reporterSessionHash, report.targetSessionHash, report.targetPlayerId,
+      report.partyId, report.playerName, report.text, report.createdAt, report.status,
+    );
+  }
+  getReport(id: string): SafetyReportRecord | null {
+    const row = this.db.query(`SELECT id,kind,reporter_session_hash,target_session_hash,target_player_id,party_id,
+      player_name,text,created_at,status FROM safety_reports WHERE id = ?`).get(id) as {
+      id: string; kind: SafetyReportKind; reporter_session_hash: string; target_session_hash: string | null;
+      target_player_id: string | null; party_id: string; player_name: string; text: string; created_at: number;
+      status: SafetyReportStatus;
+    } | null;
+    return row ? {
+      id: row.id, kind: row.kind, reporterSessionHash: row.reporter_session_hash,
+      targetSessionHash: row.target_session_hash, targetPlayerId: row.target_player_id,
+      partyId: row.party_id, playerName: row.player_name, text: row.text, createdAt: row.created_at, status: row.status,
+    } : null;
+  }
+  listReports(status?: SafetyReportStatus): Array<Pick<SafetyReportRecord, "id" | "kind" | "playerName" | "text" | "createdAt" | "status">> {
+    const sql = status
+      ? "SELECT id,kind,player_name,text,created_at,status FROM safety_reports WHERE status = ? ORDER BY created_at DESC"
+      : "SELECT id,kind,player_name,text,created_at,status FROM safety_reports ORDER BY created_at DESC";
+    const rows = (status ? this.db.query(sql).all(status) : this.db.query(sql).all()) as Array<{
+      id: string; kind: SafetyReportKind; player_name: string; text: string; created_at: number; status: SafetyReportStatus;
+    }>;
+    return rows.map((row) => ({
+      id: row.id, kind: row.kind, playerName: row.player_name, text: row.text, createdAt: row.created_at, status: row.status,
+    }));
+  }
+  updateReportStatus(id: string, status: SafetyReportStatus): boolean {
+    return this.db.query("UPDATE safety_reports SET status = ? WHERE id = ?").run(status, id).changes > 0;
+  }
+  deleteExpiredReports(cutoff: number): void { this.db.query("DELETE FROM safety_reports WHERE created_at <= ?").run(cutoff); }
+  deleteSuggestionsForSession(sessionHash: string): void { this.db.query("DELETE FROM question_suggestions WHERE session_hash = ?").run(sessionHash); }
   createSuggestion(suggestion: QuestionSuggestion & { sessionHash: string | null }): QuestionSuggestion {
     this.db.query(
       "INSERT INTO question_suggestions(id,topic,language,spicy,text,status,session_hash,created_at,reviewed_at) VALUES(?,?,?,?,?,?,?,?,?)",
@@ -264,3 +437,4 @@ export class PartyStore {
   }
   close(): void { this.db.close(); }
 }
+

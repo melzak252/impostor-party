@@ -4,14 +4,21 @@ import { mkdir, access } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { z } from "zod";
 import {
+  AcceptTermsBodySchema,
   ActionRequestSchema,
   APP_VERSION,
+  CreateBlockBodySchema,
+  CreateSafetyReportBodySchema,
   CreateSuggestionBodySchema,
   GameLanguageSchema,
   normalizeSuggestionText,
+  SafetyReportStatusSchema,
   SUGGESTION_MAX_LENGTH,
   SUGGESTION_MIN_LENGTH,
   SuggestionStatusSchema,
+  TERMS_VERSION,
+  type AppEdition,
+  UpdateSafetyReportBodySchema,
   UpdateSuggestionStatusSchema,
 } from "../shared/protocol";
 import { PartyError, PartyService, hashSessionToken } from "./party";
@@ -19,6 +26,7 @@ import type { PartySocketIdentity } from "./party";
 import { PartyStore } from "./store";
 import { advanceGameDeadline, applyGameAction } from "./game";
 import { getQuestionCatalog, setApprovedSuggestions } from "./questions";
+import { getPlayQuestionCatalog } from "./questionsPlay";
 import { translateText } from "./translate";
 
 const MAX_REQUEST_BYTES = 16 * 1024;
@@ -58,9 +66,13 @@ export interface AppOptions {
   port: number;
   hostname: string;
   dbPath: string;
+  edition?: AppEdition;
   appOrigin?: string;
+  webAppOrigin?: string;
   allowSameHostOrigin?: boolean;
   adminToken?: string;
+  privacyContactEmail?: string;
+  production?: boolean;
   now?: () => number;
   randomInt?: (maxExclusive: number) => number;
 }
@@ -237,20 +249,47 @@ function peerAddress(server: Bun.Server<PartySocketIdentity>, request: Request):
 }
 
 export async function createApp(options: AppOptions): Promise<{ url: string; close(): Promise<void> }> {
+  const edition = options.edition ?? "web";
+  if (edition !== "web" && edition !== "play") throw new Error("APP_EDITION must be exactly 'web' or 'play'.");
+  const production = options.production ?? process.env.NODE_ENV === "production";
+  const adminToken = options.adminToken?.trim() || undefined;
+  let privacyContactEmail: string | undefined;
+  const configuredPrivacyEmail = options.privacyContactEmail?.trim();
+  if (configuredPrivacyEmail) {
+    const result = z.string().email().max(254).safeParse(configuredPrivacyEmail);
+    if (!result.success) throw new Error("PRIVACY_CONTACT_EMAIL must be a valid email address.");
+    privacyContactEmail = result.data;
+  }
   if (!Number.isInteger(options.port) || options.port < 0 || options.port > 65535) throw new Error("PORT must be an integer from 0 through 65535");
   if (!options.hostname.trim()) throw new Error("HOST must not be empty");
+  if (!options.dbPath.trim()) throw new Error("DATABASE_PATH must not be empty");
+
+  let parsedAppOrigin: URL | undefined;
   if (options.appOrigin) {
-    let origin: URL;
-    try { origin = new URL(options.appOrigin); } catch { throw new Error("APP_ORIGIN must be a valid absolute HTTP(S) origin"); }
-    if (!(["http:", "https:"].includes(origin.protocol)) || origin.origin !== options.appOrigin.replace(/\/$/, "")) {
+    try { parsedAppOrigin = new URL(options.appOrigin); } catch { throw new Error("APP_ORIGIN must be a valid absolute HTTP(S) origin"); }
+    if (!(["http:", "https:"].includes(parsedAppOrigin.protocol)) || parsedAppOrigin.origin !== options.appOrigin.replace(/\/$/, "")) {
       throw new Error("APP_ORIGIN must be a valid HTTP(S) origin without a path");
     }
+  }
+  if (edition === "play" && production) {
+    if (!adminToken) throw new Error("ADMIN_TOKEN is required for Play production moderation.");
+    if (!privacyContactEmail) throw new Error("PRIVACY_CONTACT_EMAIL is required for Play production.");
+    if (!parsedAppOrigin || parsedAppOrigin.protocol !== "https:") {
+      throw new Error("APP_ORIGIN must be HTTPS for Play production.");
+    }
+    if (!options.webAppOrigin) throw new Error("WEB_APP_ORIGIN is required to verify a separate Play origin.");
+    let webOrigin: URL;
+    try { webOrigin = new URL(options.webAppOrigin); } catch { throw new Error("WEB_APP_ORIGIN must be a valid absolute HTTPS origin"); }
+    if (webOrigin.protocol !== "https:" || webOrigin.origin !== options.webAppOrigin.replace(/\/$/, "")) {
+      throw new Error("WEB_APP_ORIGIN must be a valid HTTPS origin without a path");
+    }
+    if (webOrigin.origin === parsedAppOrigin.origin) throw new Error("Play and web must use a different origin.");
   }
   if (options.dbPath !== ":memory:") await mkdir(dirname(options.dbPath), { recursive: true });
 
   let openedStore: PartyStore | undefined;
   try {
-    openedStore = new PartyStore(options.dbPath);
+    openedStore = new PartyStore(options.dbPath, edition);
     await access(options.dbPath === ":memory:" ? "." : options.dbPath);
   } catch (error) {
     openedStore?.close();
@@ -261,28 +300,45 @@ export async function createApp(options: AppOptions): Promise<{ url: string; clo
 
   let parties: PartyService;
   try {
-    parties = new PartyService(store, options.now ?? Date.now, options.randomInt ?? cryptoRandomInt);
+    parties = new PartyService(store, options.now ?? Date.now, options.randomInt ?? cryptoRandomInt, edition);
   } catch (error) {
     store.close();
     throw error;
   }
   parties.setGameActionHandler(applyGameAction);
   parties.setDeadlineHandler(advanceGameDeadline);
-  setApprovedSuggestions(store.listSuggestions("approved"));
-  const adminToken = options.adminToken?.trim() || undefined;
+  if (edition === "web") setApprovedSuggestions(store.listSuggestions("approved"));
   const now = options.now ?? Date.now;
   const rateLimiter = new RequestRateLimiter();
+  const requireTerms = (sessionHash: string): void => {
+    if (edition === "play" && !parties.hasAcceptedTerms(sessionHash, TERMS_VERSION)) {
+      throw new PartyError("TERMS_REQUIRED", 403, "Accept the current terms before continuing.");
+    }
+  };
+  const sessionPayload = (currentPartyCode: string | null, acceptedTermsVersion: string | null) =>
+    edition === "play" ? { currentPartyCode, acceptedTermsVersion } : { currentPartyCode };
   let stopping = false;
-  let appOrigin = options.appOrigin ? new URL(options.appOrigin).origin : undefined;
+  let appOrigin = parsedAppOrigin?.origin;
   const allowSameHostOrigin = Boolean(options.allowSameHostOrigin);
-  const routes = process.env.NODE_ENV === "production" ? {} : { "/": index, "/join/:code": index, "/party/:code": index, "/questions": index, "/suggest": index };
+  const routes = production ? {} : {
+    "/": index,
+    "/join/:code": index,
+    "/party/:code": index,
+    "/questions": index,
+    "/suggest": index,
+    "/practice": index,
+    "/privacy": index,
+    "/terms": index,
+    "/support": index,
+    "/admin/reports": index,
+  };
 
   let server: Bun.Server<PartySocketIdentity>;
   try {
     server = Bun.serve<PartySocketIdentity>({
       port: options.port,
       hostname: options.hostname,
-      development: process.env.NODE_ENV !== "production",
+      development: !production,
       routes,
       websocket: {
         maxPayloadLength: 4 * 1024,
@@ -309,7 +365,7 @@ export async function createApp(options: AppOptions): Promise<{ url: string; clo
           if (request.method !== "GET" || !AUDIO_ASSETS[audioName]) {
             return new Response("Not found", { status: 404 });
           }
-          const audioDirectory = process.env.NODE_ENV === "production"
+          const audioDirectory = production
             ? join(process.cwd(), "audio")
             : join(process.cwd(), "client", "audio");
           const audioFile = Bun.file(join(audioDirectory, audioName));
@@ -323,9 +379,9 @@ export async function createApp(options: AppOptions): Promise<{ url: string; clo
           });
         }
         if (
-          process.env.NODE_ENV === "production"
+          production
           && request.method === "GET"
-          && (path === "/" || path === "/questions" || path === "/suggest" || /^\/(?:join|party)\/[^/]+$/.test(path))
+          && (path === "/" || path === "/questions" || path === "/suggest" || path === "/practice" || path === "/privacy" || path === "/terms" || path === "/support" || path === "/admin/reports" || /^\/(?:join|party)\/[^/]+$/.test(path))
         ) {
           const html = Bun.file(join(process.cwd(), "index.html"));
           if (await html.exists()) return new Response(html);
@@ -340,11 +396,20 @@ export async function createApp(options: AppOptions): Promise<{ url: string; clo
             return apiResponse({ version: APP_VERSION });
           }
 
-          if (path === "/api/questions" && request.method === "GET") {
-            return apiResponse(getQuestionCatalog());
+          if (path === "/api/app-config" && request.method === "GET") {
+            const config: { edition: AppEdition; termsVersion: string; privacyContactEmail?: string } = {
+              edition,
+              termsVersion: TERMS_VERSION,
+            };
+            if (privacyContactEmail) config.privacyContactEmail = privacyContactEmail;
+            return apiResponse(config);
           }
 
-          const devReviewsEnabled = process.env.NODE_ENV !== "production";
+          if (path === "/api/questions" && request.method === "GET") {
+            return apiResponse(edition === "play" ? getPlayQuestionCatalog() : getQuestionCatalog());
+          }
+
+          const devReviewsEnabled = !production && edition === "web";
           const reviewsFilePath = join(dirname(options.dbPath), "question-reviews.json");
           if (path === "/api/dev/question-reviews" && request.method === "GET") {
             if (!devReviewsEnabled) return apiResponse({ enabled: false, reviews: {} });
@@ -381,6 +446,7 @@ export async function createApp(options: AppOptions): Promise<{ url: string; clo
           }
 
           if (path === "/api/suggestions" && request.method === "POST") {
+            if (edition === "play") throw new PartyError("PLAY_SUGGESTIONS_DISABLED", 403, "Community suggestions are unavailable in Play.");
             if (!appOrigin && !allowSameHostOrigin) throw new PartyError("FORBIDDEN", 403, "The application origin is not configured.");
             requireOrigin(request, appOrigin, allowSameHostOrigin);
             const address = server.requestIP(request)?.address ?? "unknown";
@@ -425,6 +491,7 @@ export async function createApp(options: AppOptions): Promise<{ url: string; clo
           }
 
           if (path === "/api/admin/suggestions" && request.method === "GET") {
+            if (edition === "play") throw new PartyError("FORBIDDEN", 403, "Community suggestions are unavailable in Play.");
             requireAdminAuth(request, adminToken);
             const rawStatus = url.searchParams.get("status");
             const status = rawStatus ? parseBody(SuggestionStatusSchema, rawStatus) : undefined;
@@ -433,6 +500,7 @@ export async function createApp(options: AppOptions): Promise<{ url: string; clo
 
           const adminSuggestionMatch = /^\/api\/admin\/suggestions\/([0-9a-f-]{36})$/i.exec(path);
           if (adminSuggestionMatch && request.method === "PATCH") {
+            if (edition === "play") throw new PartyError("FORBIDDEN", 403, "Community suggestions are unavailable in Play.");
             requireAdminAuth(request, adminToken);
             if (request.headers.get("origin")) requireOrigin(request, appOrigin, allowSameHostOrigin);
             const body = parseBody(UpdateSuggestionStatusSchema, await readJsonBody(request));
@@ -443,6 +511,7 @@ export async function createApp(options: AppOptions): Promise<{ url: string; clo
           }
 
           if (path === "/api/tts" && request.method === "GET") {
+            if (edition === "play") throw new PartyError("PARTY_NOT_FOUND", 404, "External text-to-speech is unavailable in Play.");
             const rawLang = (url.searchParams.get("lang") ?? "en").trim().toLowerCase();
             const allowedLangs = new Set(["en", "pl", "es", "de", "fr"]);
             if (!allowedLangs.has(rawLang)) {
@@ -484,6 +553,17 @@ export async function createApp(options: AppOptions): Promise<{ url: string; clo
             throw validationError();
           }
 
+          if (path === "/api/terms" && request.method === "POST") {
+            if (edition !== "play") throw new PartyError("PARTY_NOT_FOUND", 404, "API route not found.");
+            requireOrigin(request, appOrigin, allowSameHostOrigin);
+            const token = sessionTokenFromCookie(request);
+            if (!token) throw new PartyError("SESSION_REQUIRED", 401, "Create or resume a guest session first.");
+            const body = parseBody(AcceptTermsBodySchema, await readJsonBody(request));
+            if (body.version !== TERMS_VERSION) throw validationError();
+            parties.acceptTerms(hashSessionToken(token), body.version);
+            return apiResponse({ ok: true });
+          }
+
           if (path === "/api/session" && request.method === "POST") {
             if (!appOrigin && !allowSameHostOrigin) throw new PartyError("FORBIDDEN", 403, "The application origin is not configured.");
             requireOrigin(request, appOrigin, allowSameHostOrigin);
@@ -493,7 +573,7 @@ export async function createApp(options: AppOptions): Promise<{ url: string; clo
             if (token) {
               const resumed = parties.resumeSession(token);
               if (resumed) {
-                return apiResponse({ currentPartyCode: resumed.currentPartyCode }, 200, {
+                return apiResponse(sessionPayload(resumed.currentPartyCode, resumed.acceptedTermsVersion), 200, {
                   "Set-Cookie": sessionCookie(token, secureCookie),
                 });
               }
@@ -502,13 +582,45 @@ export async function createApp(options: AppOptions): Promise<{ url: string; clo
               throw rateLimitError();
             }
             const session = parties.createSession();
-            return apiResponse({ currentPartyCode: session.currentPartyCode }, 200, {
+            return apiResponse(sessionPayload(session.currentPartyCode, session.acceptedTermsVersion), 200, {
               "Set-Cookie": sessionCookie(session.token, secureCookie),
             });
           }
+          if (path === "/api/session" && request.method === "DELETE") {
+            requireOrigin(request, appOrigin, allowSameHostOrigin);
+            const token = sessionTokenFromCookie(request);
+            if (token) {
+              parties.deleteGuestSession(hashSessionToken(token));
+              if (edition === "web") setApprovedSuggestions(store.listSuggestions("approved"));
+            }
+            const secureCookie = (request.headers.get("origin") ?? appOrigin ?? "").startsWith("https://");
+            const securePart = secureCookie ? "; Secure" : "";
+            return apiResponse({ ok: true }, 200, {
+              "Set-Cookie": `impostor_session=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0${securePart}`,
+            });
+          }
+          if (path === "/api/blocks" && request.method === "GET") {
+            if (edition !== "play") throw new PartyError("PARTY_NOT_FOUND", 404, "API route not found.");
+            const token = sessionTokenFromCookie(request);
+            if (!token) throw new PartyError("SESSION_REQUIRED", 401, "Create or resume a guest session first.");
+            return apiResponse({ blocks: parties.listBlocks(hashSessionToken(token)) });
+          }
+
+          const blockRoute = /^\/api\/blocks\/([0-9a-f-]{36})$/i.exec(path);
+          if (blockRoute && request.method === "DELETE") {
+            if (edition !== "play") throw new PartyError("PARTY_NOT_FOUND", 404, "API route not found.");
+            requireOrigin(request, appOrigin, allowSameHostOrigin);
+            const token = sessionTokenFromCookie(request);
+            if (!token) throw new PartyError("SESSION_REQUIRED", 401, "Create or resume a guest session first.");
+            parties.removeBlock(hashSessionToken(token), blockRoute[1]!);
+            return apiResponse({ ok: true });
+          }
+
 
           if (path === "/api/parties" && request.method === "GET") {
-            return apiResponse({ parties: parties.listPublicParties() });
+            const token = sessionTokenFromCookie(request);
+            const sessionHash = token ? hashSessionToken(token) : undefined;
+            return apiResponse({ parties: parties.listPublicParties(sessionHash) });
           }
 
           if (path === "/api/parties" && request.method === "POST") {
@@ -520,11 +632,13 @@ export async function createApp(options: AppOptions): Promise<{ url: string; clo
             const body = parseBody(CreatePartyBodySchema, await readJsonBody(request));
             const token = sessionTokenFromCookie(request);
             if (!token) throw new PartyError("SESSION_REQUIRED", 401, "Create or resume a guest session first.");
-            const snapshot = parties.createParty(hashSessionToken(token), body.name, body.visibility, body.language, body.roomName);
+            const sessionHash = hashSessionToken(token);
+            requireTerms(sessionHash);
+            const snapshot = parties.createParty(sessionHash, body.name, body.visibility, body.language, body.roomName);
             return apiResponse({ snapshot }, 201);
           }
 
-          const partyRoute = /^\/api\/parties\/([^/]+)(?:\/(join|actions))?$/.exec(path);
+          const partyRoute = /^\/api\/parties\/([^/]+)(?:\/(join|actions|reports|blocks))?$/.exec(path);
           if (partyRoute) {
             const code = decodePartyCode(partyRoute[1]!);
             const actionRoute = partyRoute[2];
@@ -537,8 +651,37 @@ export async function createApp(options: AppOptions): Promise<{ url: string; clo
               const body = parseBody(JoinPartyBodySchema, await readJsonBody(request));
               const token = sessionTokenFromCookie(request);
               if (!token) throw new PartyError("SESSION_REQUIRED", 401, "Create or resume a guest session first.");
-              const snapshot = parties.joinParty(code, hashSessionToken(token), body.name);
+              const sessionHash = hashSessionToken(token);
+              requireTerms(sessionHash);
+              const snapshot = parties.joinParty(code, sessionHash, body.name);
               return apiResponse({ snapshot });
+            }
+            if (actionRoute === "reports" && request.method === "POST") {
+              if (edition !== "play") throw new PartyError("PARTY_NOT_FOUND", 404, "API route not found.");
+              requireOrigin(request, appOrigin, allowSameHostOrigin);
+              const token = sessionTokenFromCookie(request);
+              if (!token) throw new PartyError("SESSION_REQUIRED", 401, "Create or resume a guest session first.");
+              const sessionHash = hashSessionToken(token);
+              requireTerms(sessionHash);
+              if (!rateLimiter.consume("report", `${peerAddress(server, request)}:${sessionHash}`, 5, 60 * 60_000, now())) {
+                throw rateLimitError();
+              }
+              const body = parseBody(CreateSafetyReportBodySchema, await readJsonBody(request));
+              parties.createSafetyReport(code, sessionHash, body.playerId, body.kind);
+              return apiResponse({ ok: true }, 201);
+            }
+            if (actionRoute === "blocks" && request.method === "POST") {
+              if (edition !== "play") throw new PartyError("PARTY_NOT_FOUND", 404, "API route not found.");
+              requireOrigin(request, appOrigin, allowSameHostOrigin);
+              const token = sessionTokenFromCookie(request);
+              if (!token) throw new PartyError("SESSION_REQUIRED", 401, "Create or resume a guest session first.");
+              const sessionHash = hashSessionToken(token);
+              requireTerms(sessionHash);
+              if (!rateLimiter.consume("block", `${peerAddress(server, request)}:${sessionHash}`, 20, 60 * 60_000, now())) {
+                throw rateLimitError();
+              }
+              const body = parseBody(CreateBlockBodySchema, await readJsonBody(request));
+              return apiResponse(parties.blockPlayer(code, sessionHash, body.playerId));
             }
             if (actionRoute === "actions" && request.method === "POST") {
               if (!appOrigin && !allowSameHostOrigin) throw new PartyError("FORBIDDEN", 403, "The application origin is not configured.");
@@ -546,7 +689,11 @@ export async function createApp(options: AppOptions): Promise<{ url: string; clo
               const body = parseBody(ActionRequestSchema, await readJsonBody(request));
               const token = sessionTokenFromCookie(request);
               if (!token) throw new PartyError("SESSION_REQUIRED", 401, "Create or resume a guest session first.");
-              const result = parties.applyAction(code, hashSessionToken(token), body);
+              const sessionHash = hashSessionToken(token);
+              if (body.action.type === "set_room_name" || body.action.type === "submit_answer" || body.action.type === "save_draft") {
+                requireTerms(sessionHash);
+              }
+              const result = parties.applyAction(code, sessionHash, body);
               if (
                 "snapshot" in result
                 && result.snapshot.round
@@ -567,8 +714,32 @@ export async function createApp(options: AppOptions): Promise<{ url: string; clo
             }
           }
 
+          if (path === "/api/admin/reports" && request.method === "GET") {
+            if (edition !== "play") throw new PartyError("PARTY_NOT_FOUND", 404, "API route not found.");
+            requireAdminAuth(request, adminToken);
+            const rawStatus = url.searchParams.get("status");
+            const status = rawStatus ? parseBody(SafetyReportStatusSchema, rawStatus) : undefined;
+            return apiResponse({ reports: store.listReports(status) });
+          }
+
+          const adminReportMatch = /^\/api\/admin\/reports\/([0-9a-f-]{36})$/i.exec(path);
+          if (adminReportMatch && request.method === "PATCH") {
+            if (edition !== "play") throw new PartyError("PARTY_NOT_FOUND", 404, "API route not found.");
+            requireAdminAuth(request, adminToken);
+            if (request.headers.get("origin")) requireOrigin(request, appOrigin, allowSameHostOrigin);
+            const body = parseBody(UpdateSafetyReportBodySchema, await readJsonBody(request));
+            const report = store.getReport(adminReportMatch[1]!);
+            if (!report) throw new PartyError("NOT_FOUND", 404, "Report not found.");
+            if (body.action) {
+              if (body.status !== "resolved") throw new PartyError("VALIDATION_ERROR", 400, "A moderation action must resolve the report.");
+              parties.moderateReportAction(report, body.action);
+            }
+            if (!store.updateReportStatus(report.id, body.status)) throw new PartyError("NOT_FOUND", 404, "Report not found.");
+            return apiResponse({ ok: true });
+          }
+
           const devBotsRoute = /^\/api\/dev\/parties\/([^/]+)\/bots$/.exec(path);
-          if (devBotsRoute && request.method === "POST" && process.env.NODE_ENV !== "production") {
+          if (devBotsRoute && request.method === "POST" && !production && edition === "web") {
             requireOrigin(request, appOrigin, allowSameHostOrigin);
             const token = sessionTokenFromCookie(request);
             if (!token) throw new PartyError("SESSION_REQUIRED", 401, "Create or resume a guest session first.");
@@ -632,7 +803,7 @@ export async function createApp(options: AppOptions): Promise<{ url: string; clo
 
           if (path.startsWith("/api/")) return apiErrorResponse(new PartyError("PARTY_NOT_FOUND", 404, "API route not found."));
           const assetName = basename(path);
-          if (process.env.NODE_ENV === "production" && /^index-[a-z0-9]+\.(?:js|css)$/.test(assetName)) {
+          if (production && /^index-[a-z0-9]+\.(?:js|css)$/.test(assetName)) {
             const asset = Bun.file(join(process.cwd(), assetName));
             if (await asset.exists()) return new Response(asset);
           }

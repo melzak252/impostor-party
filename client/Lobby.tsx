@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 
 import { Link, useNavigate, useParams } from "react-router";
 import type { ColorId, PartySettings, PartySnapshot, PlayerSnapshot } from "../shared/protocol";
 import { COLOR_PALETTE, MAX_PLAYERS, MIN_PLAYERS } from "../shared/protocol";
-import { ApiError, describeApiError } from "./api";
+import { ApiError, createSession, describeApiError } from "./api";
 import {
   getStrings,
   LANGUAGE_OPTIONS,
@@ -15,6 +15,10 @@ import { Round } from "./Round";
 import { isLobbyMusicPlaying, startLobbyMusic, stopLobbyMusic, useAudioVolume, useMusicEnabled } from "./sfx";
 import { isTtsSupported, useTtsEnabled } from "./tts";
 import { useParty, type UsePartyResult } from "./useParty";
+import { useEdition } from "./AppEdition";
+import { PlayConsent } from "./PlayConsent";
+import { RoomSafety } from "./RoomSafety";
+import { usePlayStrings } from "./playStrings";
 
 type PartySettingsWithLanguage = PartySettings & {
   language?: SupportedLanguage;
@@ -430,6 +434,9 @@ function SettingsPanel({
   const [settingsView, setSettingsView] = useState<"general" | "advanced">("general");
   const [draftTopics, setDraftTopics] = useState<QuestionTopicId[] | null>(null);
   const t = getStrings(lang);
+  const { config } = useEdition();
+  const isWeb = config?.edition === "web";
+  const playLabels = usePlayStrings();
   const playMode = settings.playMode ?? "online";
   const currentGameLanguage = (settings as PartySettingsWithLanguage).language ?? "en";
   const rawEnabledTopics = (settings as PartySettingsWithLanguage).enabledTopics;
@@ -476,7 +483,7 @@ function SettingsPanel({
         </div>
         <div className="settings-header-controls">
           {!isHost && <span className="sticker-badge sticker-badge--cyan">{t.lobby.hostOnly}</span>}
-          <div className="settings-view-switch" role="tablist" aria-label={t.lobby.settings}>
+          {isWeb && <div className="settings-view-switch" role="tablist" aria-label={t.lobby.settings}>
             <button
               type="button"
               role="tab"
@@ -495,11 +502,11 @@ function SettingsPanel({
             >
               {t.lobby.advancedSettings}
             </button>
-          </div>
+          </div>}
         </div>
       </div>
 
-      {settingsView === "general" ? (
+      {!isWeb || settingsView === "general" ? (
         <div className="settings-tiles">
           <div className="setting-tile">
             <div className="setting-tile-header">
@@ -628,7 +635,7 @@ function SettingsPanel({
             </div>
           )}
 
-          <div className="setting-tile">
+          {isWeb ? <div className="setting-tile">
             <div className="setting-tile-header">
               <strong>{t.lobby.gameLanguage}</strong>
               <span className="setting-description">{t.lobby.gameLanguageDesc}</span>
@@ -655,7 +662,7 @@ function SettingsPanel({
                 {LANGUAGE_OPTIONS.find((option) => option.code === currentGameLanguage)?.label ?? "English"}
               </span>
             )}
-          </div>
+          </div> : <p className="muted small-copy">{playLabels.englishQuestions}</p>}
 
           <div className="setting-tile">
             <div className="setting-tile-header">
@@ -747,14 +754,14 @@ function SettingsPanel({
                 <h2>{t.lobby.topicsLabel} <span className="count-badge">{activeTopics.length}/{TOPIC_IDS.length}</span></h2>
               </div>
               <div className="button-row">
-                <Link
+                {isWeb && <Link
                   to="/questions"
                   target="_blank"
                   rel="noopener noreferrer"
                   className="quiet-button link-button"
                 >
                   {t.home.questionsButton}
-                </Link>
+                </Link>}
                 {isHost && activeTopics.length < TOPIC_IDS.length && (
                   <button
                     type="button"
@@ -832,6 +839,24 @@ function LobbyView({
   const navigate = useNavigate();
   const [lang] = useLanguage();
   const t = getStrings(lang);
+  const { config } = useEdition();
+  const play = usePlayStrings();
+  const playTermsVersion = config?.edition === "play" ? config.termsVersion : null;
+  const [acceptedTerms, setAcceptedTerms] = useState<string | null | undefined>(undefined);
+  const [termsError, setTermsError] = useState<string | null>(null);
+  const [termsAttempt, setTermsAttempt] = useState(0);
+  const termsRejected = error?.code === "TERMS_REQUIRED";
+  const canPostContent = !playTermsVersion || (acceptedTerms === playTermsVersion && !termsRejected);
+  useEffect(() => {
+    if (!playTermsVersion) return;
+    const controller = new AbortController();
+    void createSession(controller.signal).then((session) => {
+      if (!controller.signal.aborted) setAcceptedTerms(session.acceptedTermsVersion ?? null);
+    }, (cause) => {
+      if (!controller.signal.aborted) setTermsError(describeApiError(cause));
+    });
+    return () => controller.abort();
+  }, [playTermsVersion, termsAttempt]);
   const isHost = snapshot.hostId === snapshot.selfId;
   const host = snapshot.players.find((player) => player.id === snapshot.hostId);
   const capacityReason = snapshot.players.length > MAX_PLAYERS
@@ -908,7 +933,7 @@ function LobbyView({
             <span>{t.common.brand}</span>
           </Link>
           <div className="round-party-controls">
-            <VoiceToggle />
+            {config?.edition === "web" && <VoiceToggle />}
             <MusicToggle />
             <LanguageSelect />
             <ConnectionStatus connected={connected} removed={Boolean(removedReason)} />
@@ -925,7 +950,7 @@ function LobbyView({
                   className="party-title-edit"
                   onSubmit={(event) => {
                     event.preventDefault();
-                    if (!connected || busy) return;
+                    if (!connected || busy || !canPostContent) return;
                     clearError();
                     void act({ type: "set_room_name", roomName: draftTitle });
                     setEditingTitle(false);
@@ -938,9 +963,9 @@ function LobbyView({
                     value={draftTitle}
                     onChange={(event) => setDraftTitle(event.target.value)}
                     placeholder={t.lobby.waitingRoom}
-                    disabled={!connected || busy}
+                    disabled={!connected || busy || !canPostContent}
                   />
-                  <button type="submit" className="primary" disabled={!connected || busy}>
+                  <button type="submit" className="primary" disabled={!connected || busy || !canPostContent}>
                     Save
                   </button>
                   <button
@@ -962,7 +987,7 @@ function LobbyView({
                       type="button"
                       className="party-title-edit-btn"
                       aria-label="Edit room name"
-                      disabled={!connected || busy}
+                      disabled={!connected || busy || !canPostContent}
                       onClick={() => {
                         setDraftTitle(snapshot.roomName ?? "");
                         setEditingTitle(true);
@@ -1007,9 +1032,28 @@ function LobbyView({
           {t.lobby.roundCancelled(snapshot.notice.playerName)}
         </div>
       )}
+      {termsError && (
+        <div className="notice error-notice" role="alert">
+          <span>{termsError}</span>
+          <button type="button" className="quiet-button" onClick={() => {
+            setTermsError(null);
+            setTermsAttempt((attempt) => attempt + 1);
+          }}>{t.common.tryAgain}</button>
+        </div>
+      )}
+      {playTermsVersion && (termsRejected || (acceptedTerms !== undefined && acceptedTerms !== playTermsVersion)) && (
+        <section className="card play-panel">
+          <h2>{play.terms}</h2>
+          <PlayConsent key={playTermsVersion} version={playTermsVersion} onAccepted={(version) => {
+            setAcceptedTerms(version);
+            if (termsRejected) clearError();
+          }} />
+        </section>
+      )}
 
       {roundInProgress ? (
-        <Round snapshot={snapshot} connected={connected} busy={busy} act={act} onLeave={() => void leave()} />
+        <Round snapshot={snapshot} connected={connected} busy={busy} act={act} canPostContent={canPostContent}
+          onLeave={() => void leave()} onBlocked={() => navigate("/", { replace: true })} />
       ) : (
         <div className="lobby-layout">
           <section className="card roster-card">
@@ -1038,6 +1082,9 @@ function LobbyView({
             {capacityReason && (isHost || snapshot.players.length > MAX_PLAYERS) && (
               <p className="muted small-copy" id="lobby-capacity-reason">{capacityReason}</p>
             )}
+            {config?.edition === "play" && (
+              <RoomSafety snapshot={snapshot} disabled={!connected || busy || !canPostContent} onBlocked={() => navigate("/", { replace: true })} />
+            )}
           </section>
 
           <aside className="lobby-sidebar">
@@ -1049,7 +1096,7 @@ function LobbyView({
               onChange={updateSettings}
             />
             <div className="lobby-actions">
-              {isLocalDev && isHost && snapshot.players.length < 4 && (
+              {config?.edition === "web" && isLocalDev && isHost && snapshot.players.length < 4 && (
                 <button
                   className="secondary"
                   type="button"
@@ -1112,6 +1159,7 @@ function LobbyView({
 
       <footer className="page-footer">
         <Link to="/">{t.common.home}</Link>
+        {config?.edition === "play" && <Link to="/privacy">{play.privacy}</Link>}
         <span>{t.lobby.footerTagline}</span>
       </footer>
     </main>

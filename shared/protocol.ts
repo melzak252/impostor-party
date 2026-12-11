@@ -1,6 +1,17 @@
 import { z } from "zod";
 
 export const APP_VERSION = "1.4.1";
+export const APP_EDITION_SCHEMA = z.enum(["web", "play"]);
+export type AppEdition = z.infer<typeof APP_EDITION_SCHEMA>;
+export const TERMS_VERSION = "1";
+export interface AppConfig {
+  edition: AppEdition;
+  termsVersion: string;
+  privacyContactEmail?: string;
+}
+export const AcceptTermsBodySchema = z.object({ version: z.string().min(1).max(32) }).strict();
+export type AcceptTermsBody = z.infer<typeof AcceptTermsBodySchema>;
+
 export const MIN_PLAYERS = 3;
 export const MAX_PLAYERS = 6;
 
@@ -123,6 +134,20 @@ export const UpdateSuggestionStatusSchema = z.object({
   status: z.enum(["approved", "rejected"]),
 }).strict();
 export type UpdateSuggestionStatus = z.infer<typeof UpdateSuggestionStatusSchema>;
+export const SafetyReportKindSchema = z.enum(["player", "answer", "room"]);
+export type SafetyReportKind = z.infer<typeof SafetyReportKindSchema>;
+export const SafetyReportStatusSchema = z.enum(["pending", "resolved", "dismissed"]);
+export type SafetyReportStatus = z.infer<typeof SafetyReportStatusSchema>;
+export const CreateSafetyReportBodySchema = z.object({
+  playerId: z.string().uuid(),
+  kind: SafetyReportKindSchema,
+}).strict();
+export const CreateBlockBodySchema = z.object({ playerId: z.string().uuid() }).strict();
+export const UpdateSafetyReportBodySchema = z.object({
+  status: z.enum(["resolved", "dismissed"]),
+  action: z.enum(["remove_player", "ban_player", "remove_room"]).optional(),
+}).strict();
+export type UpdateSafetyReportBody = z.infer<typeof UpdateSafetyReportBodySchema>;
 
 export interface QuestionSuggestion {
   id: string;

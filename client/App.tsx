@@ -1,9 +1,13 @@
-import { BrowserRouter, Link, Route, Routes } from "react-router";
+import { BrowserRouter, Link, Outlet, Route, Routes } from "react-router";
 import { APP_VERSION } from "../shared/protocol";
 import { Home, JoinPage } from "./Home";
 import { PartyPage } from "./Lobby";
 import { QuestionsPage } from "./Questions";
 import { SuggestPage } from "./Suggest";
+import { AppEdition, EditionGate } from "./AppEdition";
+import { PrivacyPage, TermsPage } from "./Legal";
+import { PracticePage, SupportPage } from "./Practice";
+import { ReportModeration } from "./ReportModeration";
 
 function NotFound() {
   return (
@@ -20,11 +24,18 @@ export default function App() {
   return (
     <BrowserRouter>
       <Routes>
-        <Route path="/" element={<Home />} />
-        <Route path="/join/:code" element={<JoinPage />} />
-        <Route path="/party/:code" element={<PartyPage />} />
-        <Route path="/questions" element={<QuestionsPage />} />
-        <Route path="/suggest" element={<SuggestPage />} />
+        <Route path="/practice" element={<PracticePage />} />
+        <Route element={<AppEdition><Outlet /></AppEdition>}>
+          <Route path="/" element={<EditionGate><Home /></EditionGate>} />
+          <Route path="/join/:code" element={<EditionGate><JoinPage /></EditionGate>} />
+          <Route path="/party/:code" element={<EditionGate><PartyPage /></EditionGate>} />
+          <Route path="/questions" element={<EditionGate only="web"><QuestionsPage /></EditionGate>} />
+          <Route path="/suggest" element={<EditionGate only="web"><SuggestPage /></EditionGate>} />
+          <Route path="/privacy" element={<PrivacyPage />} />
+          <Route path="/terms" element={<TermsPage />} />
+          <Route path="/support" element={<SupportPage />} />
+          <Route path="/admin/reports" element={<EditionGate only="play"><ReportModeration /></EditionGate>} />
+        </Route>
         <Route path="*" element={<NotFound />} />
       </Routes>
       <div className="app-version-tag" aria-label="Application version">

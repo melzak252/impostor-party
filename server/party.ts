@@ -3,26 +3,34 @@ import {
   COLOR_PALETTE,
   MAX_PLAYERS,
   type ActionRequest,
+  type AppEdition,
   type GameLanguage,
   type PartyAction,
   type PartySnapshot,
+  type QuestionPair,
+  type QuestionTopicId,
+  type SafetyReportKind,
 } from "../shared/protocol";
 import type { PartyState, PlayerState } from "./model";
-import { PartyStore } from "./store";
+import { PartyStore, type SafetyReportRecord } from "./store";
 import { projectParty } from "./view";
+import { getPlayQuestionPairs } from "./questionsPlay";
 
 const SESSION_LIFETIME_MS = 30 * 24 * 60 * 60 * 1000;
 const RECONNECTION_GRACE_MS = 60 * 1000;
 const PARTY_INACTIVITY_MS = 24 * 60 * 60 * 1000;
+const SAFETY_REPORT_RETENTION_MS = 90 * 24 * 60 * 60 * 1000;
 const REMOVED_SOCKET_CLOSE_DELAY_MS = 1_000;
 const CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 const ACTIVE_ROUND_PHASES = new Set<PartyState["phase"]>(["answering", "answers", "question", "voting"]);
 
 export type ApiErrorCode =
-  | "VALIDATION_ERROR" | "SESSION_REQUIRED" | "NOT_MEMBER" | "FORBIDDEN" | "KICKED"
+  | "VALIDATION_ERROR" | "SESSION_REQUIRED" | "TERMS_REQUIRED" | "NOT_MEMBER" | "FORBIDDEN" | "KICKED"
   | "PARTY_NOT_FOUND" | "PARTY_FULL" | "PARTY_IN_PROGRESS" | "ALREADY_IN_PARTY"
   | "COLOR_TAKEN" | "STALE_ACTION" | "RATE_LIMITED" | "NO_QUESTIONS" | "NOT_READY"
-  | "INVALID_VOTE" | "UNAUTHORIZED" | "DUPLICATE_SUGGESTION" | "NOT_FOUND" | "INTERNAL_ERROR";
+  | "INVALID_VOTE" | "UNAUTHORIZED" | "DUPLICATE_SUGGESTION" | "NOT_FOUND" | "REPORT_NOT_AVAILABLE"
+  | "PLAY_CUSTOM_QUESTIONS_DISABLED" | "PLAY_SPICY_DISABLED" | "PLAY_LANGUAGE_UNAVAILABLE" | "PLAY_SUGGESTIONS_DISABLED"
+  | "INTERNAL_ERROR";
 
 export class PartyError extends Error {
   constructor(
@@ -49,6 +57,8 @@ export interface PartyActionContext {
   now: number;
   randomInt: (maxExclusive: number) => number;
   connectedIds: ReadonlySet<string>;
+  questionPairs?: (spicyMode: boolean, language: GameLanguage, enabledTopics?: readonly QuestionTopicId[]) => readonly QuestionPair[];
+  isPlayEdition?: boolean;
 }
 
 export type PartyActionHandler = (
@@ -73,6 +83,7 @@ export interface PartySocket {
 export interface SessionInfo {
   token: string;
   currentPartyCode: string | null;
+  acceptedTermsVersion: string | null;
 }
 
 interface PartySocketEvent {
@@ -152,7 +163,7 @@ function playerDeparture(state: PartyState, playerId: string, now: number, updat
   if (ACTIVE_ROUND_PHASES.has(state.phase)) {
     state.phase = "lobby";
     state.round = null;
-    state.notice = { type: "round_cancelled", playerName: player.name };
+    state.notice = { type: "round_cancelled", playerName: player.name, playerId: player.id };
   }
 
   if (state.hostId === player.id && state.players.length > 0) {
@@ -176,11 +187,13 @@ export class PartyService {
   private deadlineHandler: PhaseDeadlineHandler | null = null;
   private isStopping = false;
   private isMaintaining = false;
+  private lastReportCleanupAt = 0;
 
   constructor(
     readonly store: PartyStore,
     private readonly now: () => number = Date.now,
     private readonly randomInt: (maxExclusive: number) => number = cryptoRandomInt,
+    readonly edition: AppEdition = "web",
   ) {
     this.recoverPersistedParties();
   }
@@ -208,7 +221,7 @@ export class PartyService {
         this.store.transaction(() => {
           this.store.insertSession(tokenHash, now + SESSION_LIFETIME_MS);
         });
-        return { token, currentPartyCode: null };
+        return { token, currentPartyCode: null, acceptedTermsVersion: null };
       } catch (error) {
         if (isTokenUniqueCollision(error)) continue;
         throw error;
@@ -225,7 +238,7 @@ export class PartyService {
       const session = this.store.getSession(tokenHash);
       if (!session || session.expiresAt <= now) return null;
       this.store.putSession(tokenHash, now + SESSION_LIFETIME_MS);
-      return { token, currentPartyCode: this.currentPartyCode(tokenHash) };
+      return { token, currentPartyCode: this.currentPartyCode(tokenHash), acceptedTermsVersion: session.acceptedTermsVersion };
     });
   }
   hasSession(tokenHash: string): boolean {
@@ -233,13 +246,28 @@ export class PartyService {
     const session = this.store.getSession(tokenHash);
     return Boolean(session && session.expiresAt > this.now());
   }
+  acceptTerms(sessionHash: string, version: string): void {
+    const now = this.now();
+    this.store.transaction(() => {
+      const session = this.store.getSession(sessionHash);
+      if (!session || session.expiresAt <= now) throw sessionRequired();
+      this.store.setAcceptedTermsVersion(sessionHash, version);
+    });
+  }
 
-  listPublicParties(): Array<{ code: string; roomName?: string; hostName: string; playerCount: number; maxPlayers: number }> {
+  hasAcceptedTerms(sessionHash: string, version: string): boolean {
+    const session = this.store.getSession(sessionHash);
+    return Boolean(session && session.expiresAt > this.now() && session.acceptedTermsVersion === version);
+  }
+
+
+  listPublicParties(viewerSessionHash?: string): Array<{ code: string; roomName?: string; hostName: string; playerCount: number; maxPlayers: number }> {
     this.maintenance();
     return this.store.listParties().flatMap((state) => {
       if (state.settings.visibility !== "public" || state.phase !== "lobby" || state.players.length >= MAX_PLAYERS) return [];
       const host = state.players.find((player) => player.id === state.hostId);
       if (!host || !this.connectedIds(state.id).has(host.id)) return [];
+      if (viewerSessionHash && this.store.hasBlockEitherDirection(viewerSessionHash, host.sessionHash)) return [];
       return [{ code: state.code, ...(state.roomName ? { roomName: state.roomName } : {}), hostName: host.name, playerCount: state.players.length, maxPlayers: MAX_PLAYERS }];
     });
   }
@@ -286,7 +314,7 @@ export class PartyService {
               spicyMode: false,
               answerTimeSeconds: 60,
               roundCount: 5,
-              ...(language ? { language } : {}),
+              ...(this.edition === "play" ? { language: "en" as const } : language ? { language } : {}),
             },
             players: [player],
             customQuestions: [],
@@ -298,8 +326,9 @@ export class PartyService {
             notice: null,
           };
           this.store.saveParty(state);
+          this.store.recordParticipation(sessionHash, state.id, playerId);
           this.store.putMembership(sessionHash, state.id, playerId);
-          return { collision: false as const, partyId: state.id, snapshot: projectParty(state, playerId, this.connectedIds(state.id)) };
+          return { collision: false as const, partyId: state.id, snapshot: this.snapshot(state, playerId, this.connectedIds(state.id)) };
         });
         if (outcome.collision) continue;
         this.broadcast(outcome.partyId);
@@ -329,13 +358,14 @@ export class PartyService {
         }
         const player = state.players.find((candidate) => candidate.id === membership.playerId && candidate.sessionHash === sessionHash);
         if (!player) throw internalMembershipError();
-        return { changed: false as const, partyId: state.id, snapshot: projectParty(state, player.id, this.connectedIds(state.id)) };
+        return { changed: false as const, partyId: state.id, snapshot: this.snapshot(state, player.id, this.connectedIds(state.id)) };
       }
 
       if (state.bannedSessionHashes.includes(sessionHash)) {
         throw apiError("KICKED", 403, "You were removed from this party.");
       }
       if (state.players.some((player) => player.sessionHash === sessionHash)) throw internalMembershipError();
+      if (state.players.some((player) => this.store.hasBlockEitherDirection(sessionHash, player.sessionHash))) throw partyNotFound();
       if (state.phase !== "lobby") throw apiError("PARTY_IN_PROGRESS", 409, "This party is already in progress.");
       if (state.players.length >= MAX_PLAYERS) throw apiError("PARTY_FULL", 409, "This party is full.");
 
@@ -358,7 +388,8 @@ export class PartyService {
       state.updatedAt = now;
       this.store.putMembership(sessionHash, state.id, playerId);
       this.store.saveParty(state);
-      return { changed: true as const, partyId: state.id, snapshot: projectParty(state, playerId, this.connectedIds(state.id)) };
+      this.store.recordParticipation(sessionHash, state.id, playerId);
+      return { changed: true as const, partyId: state.id, snapshot: this.snapshot(state, playerId, this.connectedIds(state.id)) };
     });
 
     if (outcome.changed) this.broadcast(outcome.partyId);
@@ -374,7 +405,65 @@ export class PartyService {
       const state = this.store.getPartyByCode(code);
       if (!state) throw partyNotFound();
       const player = this.requireMember(state, sessionHash);
-      return projectParty(state, player.id, this.connectedIds(state.id));
+      return this.snapshot(state, player.id, this.connectedIds(state.id));
+    });
+  }
+
+  createSafetyReport(
+    rawCode: string,
+    reporterSessionHash: string,
+    playerId: string,
+    kind: SafetyReportKind,
+  ): void {
+    if (this.edition !== "play") throw apiError("FORBIDDEN", 403, "Safety reports are only available in Play.");
+    const code = normalizePartyCode(rawCode);
+    this.maintenance();
+    const now = this.now();
+    this.store.transaction(() => {
+      this.requireSession(reporterSessionHash, now);
+      const state = this.store.getPartyByCode(code);
+      if (!state) throw partyNotFound();
+      const reporter = this.requireMember(state, reporterSessionHash);
+      const host = state.players.find((player) => player.id === state.hostId);
+      if (!host) throw internalMembershipError();
+
+      let target = host;
+      let targetSessionHash: string | null = host.sessionHash;
+      let targetPlayerId: string | null = null;
+      let text: string;
+      if (kind === "room") {
+        text = `Room: ${state.roomName ?? state.code}; phase: ${state.phase}.`;
+      } else {
+        target = state.players.find((player) => player.id === playerId)!;
+        if (!target || target.id === reporter.id) {
+          throw apiError("REPORT_NOT_AVAILABLE", 403, "Choose another current player in this room.");
+        }
+        targetSessionHash = target.sessionHash;
+        targetPlayerId = target.id;
+        if (kind === "player") {
+          text = `Player reported from room ${state.code}.`;
+        } else {
+          const projection = projectParty(state, reporter.id, this.connectedIds(state.id));
+          const answer = projection.round?.answers?.[target.id];
+          if (answer === undefined) {
+            throw apiError("REPORT_NOT_AVAILABLE", 403, "That answer is not visible to you yet.");
+          }
+          text = answer;
+        }
+      }
+
+      this.store.createReport({
+        id: randomUUID(),
+        kind,
+        reporterSessionHash,
+        targetSessionHash,
+        targetPlayerId,
+        partyId: state.id,
+        playerName: target.name,
+        text,
+        createdAt: now,
+        status: "pending",
+      });
     });
   }
 
@@ -387,6 +476,22 @@ export class PartyService {
       const state = this.store.getPartyByCode(code);
       if (!state) throw partyNotFound();
       const action = request.action;
+      if (this.edition === "play") {
+        if (action.type === "add_question" || action.type === "edit_question" || action.type === "delete_question") {
+          throw apiError("PLAY_CUSTOM_QUESTIONS_DISABLED", 403, "Host-written question pairs are disabled in Play.");
+        }
+        if (action.type === "set_settings") {
+          if (action.settings.questionSource !== "builtin") {
+            throw apiError("PLAY_CUSTOM_QUESTIONS_DISABLED", 403, "Only built-in questions are available in Play.");
+          }
+          if (action.settings.spicyMode) {
+            throw apiError("PLAY_SPICY_DISABLED", 403, "Spicy questions are not available in Play.");
+          }
+          if (action.settings.language && action.settings.language !== "en") {
+            throw apiError("PLAY_LANGUAGE_UNAVAILABLE", 403, "Play prompts are currently available in English.");
+          }
+        }
+      }
       let actor: PlayerState;
 
       if (action.type === "leave" || action.type === "kick") {
@@ -404,7 +509,7 @@ export class PartyService {
               "STALE_ACTION",
               409,
               "This action is out of date. Refresh the party and try again.",
-              projectParty(state, currentMember.id, this.connectedIds(state.id)),
+              this.snapshot(state, currentMember.id, this.connectedIds(state.id)),
             );
           }
           this.requireMember(state, sessionHash);
@@ -433,7 +538,7 @@ export class PartyService {
         const deleted = state.players.length === 0;
         if (deleted) this.store.deleteParty(state.id);
         else this.store.saveParty(state);
-        return { kind: "removed" as const, partyId: state.id, playerId: removed.id, reason: "kicked" as const, deleted, snapshot: projectParty(state, actor.id, this.connectedIds(state.id)) };
+        return { kind: "removed" as const, partyId: state.id, playerId: removed.id, reason: "kicked" as const, deleted, snapshot: this.snapshot(state, actor.id, this.connectedIds(state.id)) };
       }
 
       if (action.type === "set_color") {
@@ -445,9 +550,9 @@ export class PartyService {
           state.version += 1;
           state.updatedAt = now;
           this.store.saveParty(state);
-          return { kind: "changed" as const, partyId: state.id, snapshot: projectParty(state, actor.id, this.connectedIds(state.id)) };
+          return { kind: "changed" as const, partyId: state.id, snapshot: this.snapshot(state, actor.id, this.connectedIds(state.id)) };
         }
-        return { kind: "unchanged" as const, partyId: state.id, snapshot: projectParty(state, actor.id, this.connectedIds(state.id)) };
+        return { kind: "unchanged" as const, partyId: state.id, snapshot: this.snapshot(state, actor.id, this.connectedIds(state.id)) };
       }
 
       if (action.type === "set_room_name") {
@@ -460,9 +565,9 @@ export class PartyService {
           state.version += 1;
           state.updatedAt = now;
           this.store.saveParty(state);
-          return { kind: "changed" as const, partyId: state.id, snapshot: projectParty(state, actor.id, this.connectedIds(state.id)) };
+          return { kind: "changed" as const, partyId: state.id, snapshot: this.snapshot(state, actor.id, this.connectedIds(state.id)) };
         }
-        return { kind: "unchanged" as const, partyId: state.id, snapshot: projectParty(state, actor.id, this.connectedIds(state.id)) };
+        return { kind: "unchanged" as const, partyId: state.id, snapshot: this.snapshot(state, actor.id, this.connectedIds(state.id)) };
       }
 
       if (action.type === "set_settings") {
@@ -480,7 +585,10 @@ export class PartyService {
           || topicsChanged;
         if (settingsChanged) {
           const sourceChanged = state.settings.questionSource !== action.settings.questionSource;
-          state.settings = { ...action.settings };
+          state.settings = {
+            ...action.settings,
+            ...(this.edition === "play" ? { language: "en" as const } : {}),
+          };
           if (sourceChanged || topicsChanged) {
             state.usedQuestionIds = [];
             state.usedNormalQuestions = [];
@@ -488,9 +596,9 @@ export class PartyService {
           state.version += 1;
           state.updatedAt = now;
           this.store.saveParty(state);
-          return { kind: "changed" as const, partyId: state.id, snapshot: projectParty(state, actor.id, this.connectedIds(state.id)) };
+          return { kind: "changed" as const, partyId: state.id, snapshot: this.snapshot(state, actor.id, this.connectedIds(state.id)) };
         }
-        return { kind: "unchanged" as const, partyId: state.id, snapshot: projectParty(state, actor.id, this.connectedIds(state.id)) };
+        return { kind: "unchanged" as const, partyId: state.id, snapshot: this.snapshot(state, actor.id, this.connectedIds(state.id)) };
       }
 
       if (!this.gameActionHandler) throw apiError("FORBIDDEN", 403, "That party action is not available yet.");
@@ -500,7 +608,7 @@ export class PartyService {
       state.updatedAt = now;
       this.store.saveParty(state);
       const kind = action.type === "save_draft" ? ("unchanged" as const) : ("changed" as const);
-      return { kind, partyId: state.id, snapshot: projectParty(state, actor.id, this.connectedIds(state.id)) };
+      return { kind, partyId: state.id, snapshot: this.snapshot(state, actor.id, this.connectedIds(state.id)) };
     });
 
     if (outcome.kind === "removed") {
@@ -512,6 +620,155 @@ export class PartyService {
     }
     if (outcome.kind === "changed") this.broadcast(outcome.partyId);
     return { snapshot: outcome.snapshot };
+  }
+
+  listBlocks(sessionHash: string): Array<{ id: string; playerName: string }> {
+    if (!this.hasSession(sessionHash)) throw sessionRequired();
+    return this.store.listBlocks(sessionHash);
+  }
+
+  removeBlock(sessionHash: string, id: string): void {
+    if (!this.hasSession(sessionHash)) throw sessionRequired();
+    if (!this.store.deleteBlock(sessionHash, id)) {
+      throw apiError("NOT_FOUND", 404, "Block not found.");
+    }
+  }
+
+  blockPlayer(rawCode: string, sessionHash: string, targetPlayerId: string): { left: true } {
+    const code = normalizePartyCode(rawCode);
+    this.maintenance();
+    const now = this.now();
+    const outcome = this.store.transaction(() => {
+      this.requireSession(sessionHash, now);
+      const state = this.store.getPartyByCode(code);
+      if (!state) throw partyNotFound();
+      const blocker = this.requireMember(state, sessionHash);
+      const target = state.players.find((player) => player.id === targetPlayerId);
+      if (!target || target.id === blocker.id) {
+        throw apiError("VALIDATION_ERROR", 400, "Choose another current player in this party.");
+      }
+      this.assertMembershipRow(state, blocker);
+      this.store.createBlock(randomUUID(), sessionHash, target.sessionHash, target.name, now);
+      this.store.deleteMembership(sessionHash);
+      const removed = playerDeparture(state, blocker.id, now);
+      const deleted = state.players.length === 0;
+      if (deleted) this.store.deleteParty(state.id);
+      else this.store.saveParty(state);
+      return { partyId: state.id, playerId: removed.id, deleted };
+    });
+
+    this.removePlayerSockets(outcome.partyId, outcome.playerId, "left");
+    if (outcome.deleted) this.removePartySockets(outcome.partyId, "expired");
+    else this.broadcast(outcome.partyId);
+    return { left: true };
+  }
+
+  moderateReportAction(report: SafetyReportRecord, action: "remove_player" | "ban_player" | "remove_room"): void {
+    if (action === "remove_room") {
+      if (report.kind !== "room") throw apiError("VALIDATION_ERROR", 400, "Room removal requires a room report.");
+      const partyId = this.store.transaction(() => {
+        const state = this.store.getPartyById(report.partyId);
+        if (!state) throw apiError("NOT_FOUND", 404, "Reported room is no longer available.");
+        this.store.deleteParty(state.id);
+        return state.id;
+      });
+      this.removePartySockets(partyId, "expired");
+      return;
+    }
+
+    if (report.kind === "room" || !report.targetPlayerId || !report.targetSessionHash) {
+      throw apiError("VALIDATION_ERROR", 400, "Player removal requires a player or answer report.");
+    }
+    const now = this.now();
+    const outcome = this.store.transaction(() => {
+      const state = this.store.getPartyById(report.partyId);
+      if (!state) throw apiError("NOT_FOUND", 404, "Reported room is no longer available.");
+      const target = state.players.find((player) =>
+        player.id === report.targetPlayerId && player.sessionHash === report.targetSessionHash,
+      );
+      if (!target) throw apiError("NOT_FOUND", 404, "Reported player is no longer in that room.");
+      this.assertMembershipRow(state, target);
+      if (action === "ban_player" && !state.bannedSessionHashes.includes(target.sessionHash)) {
+        state.bannedSessionHashes.push(target.sessionHash);
+      }
+      this.store.deleteMembership(target.sessionHash);
+      const removed = playerDeparture(state, target.id, now);
+      const deleted = state.players.length === 0;
+      if (deleted) this.store.deleteParty(state.id);
+      else this.store.saveParty(state);
+      return { partyId: state.id, playerId: removed.id, deleted };
+    });
+    this.removePlayerSockets(outcome.partyId, outcome.playerId, "kicked");
+    if (outcome.deleted) this.removePartySockets(outcome.partyId, "expired");
+    else this.broadcast(outcome.partyId);
+  }
+
+  deleteGuestSession(sessionHash: string): void {
+    const now = this.now();
+    const outcome = this.store.transaction(() => {
+      if (!this.store.getSession(sessionHash)) return { removedPlayers: [], changedPartyIds: [], deletedPartyIds: [] };
+      const links = this.store.listParticipationForSession(sessionHash);
+      const linkedPlayerIds = new Map<string, Set<string>>();
+      for (const link of links) {
+        const playerIds = linkedPlayerIds.get(link.partyId) ?? new Set<string>();
+        playerIds.add(link.playerId);
+        linkedPlayerIds.set(link.partyId, playerIds);
+      }
+
+      const removedPlayers: Array<{ partyId: string; playerId: string }> = [];
+      const changedPartyIds: string[] = [];
+      const deletedPartyIds: string[] = [];
+      for (const state of this.store.listParties()) {
+        let changed = false;
+        let playerDepartureChanged = false;
+        const playerIds = linkedPlayerIds.get(state.id) ?? new Set<string>();
+        const currentPlayer = state.players.find((player) => player.sessionHash === sessionHash);
+        if (currentPlayer) {
+          this.assertMembershipRow(state, currentPlayer);
+          playerIds.add(currentPlayer.id);
+          this.store.deleteMembership(sessionHash);
+          const removed = playerDeparture(state, currentPlayer.id, now);
+          removedPlayers.push({ partyId: state.id, playerId: removed.id });
+          state.notice = null;
+          changed = true;
+          playerDepartureChanged = true;
+        }
+
+        if (state.round && this.scrubDeletedPlayersFromRound(state.round, playerIds)) changed = true;
+        if (state.notice?.playerId && playerIds.has(state.notice.playerId)) {
+          state.notice = null;
+          changed = true;
+        }
+        if (state.bannedSessionHashes.includes(sessionHash)) {
+          state.bannedSessionHashes = state.bannedSessionHashes.filter((hash) => hash !== sessionHash);
+          changed = true;
+        }
+        if (!changed) continue;
+        if (!playerDepartureChanged) {
+          state.version += 1;
+          state.updatedAt = now;
+        }
+
+        if (state.players.length === 0) {
+          this.store.deleteParty(state.id);
+          deletedPartyIds.push(state.id);
+        } else {
+          this.store.saveParty(state);
+          changedPartyIds.push(state.id);
+        }
+      }
+      this.store.deleteMembership(sessionHash);
+      this.store.deleteSuggestionsForSession(sessionHash);
+      this.store.deleteSession(sessionHash);
+      return { removedPlayers, changedPartyIds, deletedPartyIds };
+    });
+
+    const deleted = new Set(outcome.deletedPartyIds);
+    for (const { partyId, playerId } of outcome.removedPlayers) {
+      if (!deleted.has(partyId)) this.removePlayerSockets(partyId, playerId, "left");
+    }
+    for (const partyId of outcome.deletedPartyIds) this.removePartySockets(partyId, "expired");
+    for (const partyId of outcome.changedPartyIds) this.broadcast(partyId);
   }
 
   async localizeRoundQuestions(
@@ -545,7 +802,7 @@ export class PartyService {
       return {
         partyId: state.id,
         snapshot: state.players.some((player) => player.id === viewerId)
-          ? projectParty(state, viewerId, this.connectedIds(state.id))
+          ? this.snapshot(state, viewerId, this.connectedIds(state.id))
           : null,
       };
     });
@@ -641,6 +898,10 @@ export class PartyService {
   }
 
   private runMaintenance(now: number, parties: PartyState[]): void {
+    if (now - this.lastReportCleanupAt >= 60_000) {
+      this.store.deleteExpiredReports(now - SAFETY_REPORT_RETENTION_MS);
+      this.lastReportCleanupAt = now;
+    }
     const partiesById = new Map<string, PartyState>(parties.map((state) => [state.id, state]));
     this.removeExpiredSessions(now, partiesById);
     this.removeExpiredMembers(now, partiesById);
@@ -798,8 +1059,44 @@ export class PartyService {
     if (!membership || membership.partyId !== state.id || membership.playerId !== player.id) throw internalMembershipError();
   }
 
+  private scrubDeletedPlayersFromRound(round: NonNullable<PartyState["round"]>, playerIds: ReadonlySet<string>): boolean {
+    const redacted = round.participants.filter((participant) => playerIds.has(participant.id));
+    if (redacted.length === 0) return false;
+    const replacementIds = new Map(redacted.map((participant) => [participant.id, randomUUID()]));
+    round.participants = round.participants.map((participant) => replacementIds.has(participant.id)
+      ? { ...participant, id: replacementIds.get(participant.id)!, name: "Former guest", colorId: "coral" }
+      : participant);
+    if (replacementIds.has(round.impostorId)) round.impostorId = replacementIds.get(round.impostorId)!;
+    for (const id of replacementIds.keys()) {
+      delete round.answers[id];
+      delete round.votes[id];
+      if (round.roundPoints) delete round.roundPoints[id];
+    }
+    for (const [voterId, targetId] of Object.entries(round.votes)) {
+      if (replacementIds.has(targetId)) delete round.votes[voterId];
+    }
+    round.readyPlayerIds = round.readyPlayerIds.filter((id) => !replacementIds.has(id));
+    if (round.rerollVoterIds) round.rerollVoterIds = round.rerollVoterIds.filter((id) => !replacementIds.has(id));
+    if (round.nextRoundVoterIds) round.nextRoundVoterIds = round.nextRoundVoterIds.filter((id) => !replacementIds.has(id));
+    return true;
+  }
+
+  private snapshot(state: PartyState, viewerId: string, connectedIds: ReadonlySet<string>): PartySnapshot {
+    const snapshot = projectParty(state, viewerId, connectedIds);
+    if (this.edition === "play") delete snapshot.customQuestions;
+    return snapshot;
+  }
+
   private context(partyId: string, now: number): PartyActionContext {
-    return { now, randomInt: this.randomInt, connectedIds: this.connectedIds(partyId) };
+    return {
+      now,
+      randomInt: this.randomInt,
+      connectedIds: this.connectedIds(partyId),
+      ...(this.edition === "play" ? {
+        isPlayEdition: true,
+        questionPairs: (_spicyMode, _language, enabledTopics) => getPlayQuestionPairs(enabledTopics),
+      } : {}),
+    };
   }
 
   private connectedIds(partyId: string): ReadonlySet<string> {
@@ -861,7 +1158,7 @@ export class PartyService {
   }
 
   private sendSnapshot(socket: PartySocket, state: PartyState, viewerId: string): void {
-    const event: PartySocketEvent = { type: "snapshot", snapshot: projectParty(state, viewerId, this.connectedIds(state.id)) };
+    const event: PartySocketEvent = { type: "snapshot", snapshot: this.snapshot(state, viewerId, this.connectedIds(state.id)) };
     try { socket.send(JSON.stringify(event)); } catch { socket.close(1011, "Unable to send party snapshot"); }
   }
 
@@ -873,7 +1170,7 @@ export class PartyService {
     if (!state) return;
     const connected = this.connectedIds(partyId);
     for (const [playerId, sockets] of players) {
-      const event: PartySocketEvent = { type: "snapshot", snapshot: projectParty(state, playerId, connected) };
+      const event: PartySocketEvent = { type: "snapshot", snapshot: this.snapshot(state, playerId, connected) };
       const serialized = JSON.stringify(event);
       for (const socket of sockets) {
         try { socket.send(serialized); } catch { socket.close(1011, "Unable to send party snapshot"); }

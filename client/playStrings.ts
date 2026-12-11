@@ -1,0 +1,86 @@
+import { useLanguage, type SupportedLanguage } from "./i18n";
+
+const en = {
+  privacy: "Privacy & guest data", terms: "Terms of use", practice: "Solo practice", support: "How to play", moderation: "Report moderation",
+  loading: "Loading app settings…", configError: "Could not load the app settings.", unavailable: "This page isn’t available in this edition.",
+  accept: "I accept the terms of use and community rules.", english: "Legal text is available in English.",
+  agree: "Accept terms",
+  englishQuestions: "Play edition questions are in English.",
+  removePlayer: "Remove from room", banPlayer: "Ban from room", removeRoom: "Close room",
+  loadingReports: "Loading reports…", lockVote: "Lock in vote", practiceAgain: "Practice again",
+  safety: "Room safety", target: "Player", reportRoom: "Report room", reportPlayer: "Report player", reportAnswer: "Report answer", reported: "Report submitted.",
+  block: "Block and leave", blockConfirm: "Block this guest and leave the room now? You can unblock them from Privacy.",
+  delete: "Delete guest data", deleteConfirm: "Delete this guest’s data and leave any room now? This cannot be undone.", deleted: "Guest data deleted.",
+  blocks: "Blocked guests", loadBlocks: "View blocked guests", noBlocks: "No blocked guests.", unblock: "Unblock",
+  pending: "Pending", resolved: "Resolved", dismissed: "Dismissed", all: "All", resolve: "Resolve", dismiss: "Dismiss",
+  emptyReports: "No reports match this filter.", reportStatus: "Report status", answer: "Answer", room: "Room",
+};
+
+const strings: Record<SupportedLanguage, typeof en> = {
+  en,
+  pl: {
+    privacy: "Prywatność i dane gościa", terms: "Regulamin", practice: "Trening solo", support: "Jak grać", moderation: "Moderacja zgłoszeń",
+    loading: "Ładowanie ustawień aplikacji…", configError: "Nie udało się wczytać ustawień aplikacji.", unavailable: "Ta strona nie jest dostępna w tej wersji.",
+    accept: "Akceptuję regulamin i zasady społeczności.", english: "Tekst prawny jest dostępny po angielsku.",
+    agree: "Zaakceptuj regulamin",
+    englishQuestions: "Pytania w wersji Play są po angielsku.",
+    removePlayer: "Usuń z pokoju", banPlayer: "Zablokuj dostęp do pokoju", removeRoom: "Zamknij pokój",
+    loadingReports: "Ładowanie zgłoszeń…", lockVote: "Zatwierdź głos", practiceAgain: "Zagraj ponownie",
+    safety: "Bezpieczeństwo w pokoju", target: "Gracz", reportRoom: "Zgłoś pokój", reportPlayer: "Zgłoś gracza", reportAnswer: "Zgłoś odpowiedź", reported: "Wysłano zgłoszenie.",
+    block: "Zablokuj i wyjdź", blockConfirm: "Zablokować tego gościa i wyjść z pokoju? Możesz go odblokować w ustawieniach prywatności.",
+    delete: "Usuń dane gościa", deleteConfirm: "Usunąć dane gościa i opuścić pokój? Tej czynności nie można cofnąć.", deleted: "Dane gościa zostały usunięte.",
+    blocks: "Zablokowani goście", loadBlocks: "Pokaż zablokowanych gości", noBlocks: "Brak zablokowanych gości.", unblock: "Odblokuj",
+    pending: "Oczekujące", resolved: "Rozwiązane", dismissed: "Odrzucone", all: "Wszystkie", resolve: "Rozwiąż", dismiss: "Odrzuć",
+    emptyReports: "Brak zgłoszeń spełniających kryteria.", reportStatus: "Stan zgłoszenia", answer: "Odpowiedź", room: "Pokój",
+  },
+  es: {
+    privacy: "Privacidad y datos de invitado", terms: "Términos de uso", practice: "Práctica en solitario", support: "Cómo jugar", moderation: "Moderación de denuncias",
+    loading: "Cargando los ajustes de la aplicación…", configError: "No se pudieron cargar los ajustes de la aplicación.", unavailable: "Esta página no está disponible en esta edición.",
+    agree: "Aceptar los términos",
+    englishQuestions: "Las preguntas de la edición Play están en inglés.",
+    removePlayer: "Expulsar de la sala", banPlayer: "Prohibir el acceso a la sala", removeRoom: "Cerrar sala",
+    loadingReports: "Cargando denuncias…", lockVote: "Confirmar voto", practiceAgain: "Volver a practicar",
+    accept: "Acepto los términos de uso y las normas de la comunidad.", english: "El texto legal está disponible en inglés.",
+    safety: "Seguridad de la sala", target: "Jugador", reportRoom: "Denunciar sala", reportPlayer: "Denunciar jugador", reportAnswer: "Denunciar respuesta", reported: "Denuncia enviada.",
+    block: "Bloquear y salir", blockConfirm: "¿Bloquear a este invitado y salir de la sala? Puedes desbloquearlo en Privacidad.",
+    delete: "Borrar datos de invitado", deleteConfirm: "¿Borrar tus datos de invitado y salir de la sala? Esta acción no se puede deshacer.", deleted: "Datos de invitado borrados.",
+    blocks: "Invitados bloqueados", loadBlocks: "Ver invitados bloqueados", noBlocks: "No hay invitados bloqueados.", unblock: "Desbloquear",
+    pending: "Pendiente", resolved: "Resuelta", dismissed: "Descartada", all: "Todas", resolve: "Resolver", dismiss: "Descartar",
+    emptyReports: "No hay denuncias que coincidan.", reportStatus: "Estado de la denuncia", answer: "Respuesta", room: "Sala",
+  },
+  de: {
+    privacy: "Datenschutz und Gastdaten", terms: "Nutzungsbedingungen", practice: "Solo-Übung", support: "Spielanleitung", moderation: "Meldungen moderieren",
+    agree: "Bedingungen akzeptieren",
+    englishQuestions: "Die Fragen in der Play-Ausgabe sind auf Englisch.",
+    removePlayer: "Aus dem Raum entfernen", banPlayer: "Für den Raum sperren", removeRoom: "Raum schließen",
+    loadingReports: "Meldungen werden geladen …", lockVote: "Stimme bestätigen", practiceAgain: "Noch einmal üben",
+    loading: "App-Einstellungen werden geladen …", configError: "Die App-Einstellungen konnten nicht geladen werden.", unavailable: "Diese Seite ist in dieser Ausgabe nicht verfügbar.",
+    accept: "Ich akzeptiere die Nutzungsbedingungen und die Community-Regeln.", english: "Der Rechtstext ist auf Englisch verfügbar.",
+    safety: "Sicherheit im Raum", target: "Spieler", reportRoom: "Raum melden", reportPlayer: "Spieler melden", reportAnswer: "Antwort melden", reported: "Meldung gesendet.",
+    block: "Blockieren und verlassen", blockConfirm: "Diesen Gast blockieren und den Raum verlassen? Du kannst ihn unter Datenschutz wieder freigeben.",
+    delete: "Gastdaten löschen", deleteConfirm: "Deine Gastdaten löschen und den Raum verlassen? Das lässt sich nicht rückgängig machen.", deleted: "Gastdaten gelöscht.",
+    blocks: "Blockierte Gäste", loadBlocks: "Blockierte Gäste anzeigen", noBlocks: "Keine blockierten Gäste.", unblock: "Blockierung aufheben",
+    pending: "Offen", resolved: "Erledigt", dismissed: "Verworfen", all: "Alle", resolve: "Erledigen", dismiss: "Verwerfen",
+    emptyReports: "Keine passenden Meldungen.", reportStatus: "Meldungsstatus", answer: "Antwort", room: "Raum",
+  },
+  fr: {
+    agree: "Accepter les conditions",
+    englishQuestions: "Les questions de l’édition Play sont en anglais.",
+    removePlayer: "Expulser du salon", banPlayer: "Bannir du salon", removeRoom: "Fermer le salon",
+    loadingReports: "Chargement des signalements…", lockVote: "Confirmer le vote", practiceAgain: "Rejouer l’entraînement",
+    privacy: "Confidentialité et données invité", terms: "Conditions d’utilisation", practice: "Entraînement solo", support: "Comment jouer", moderation: "Modération des signalements",
+    loading: "Chargement des paramètres de l’application…", configError: "Impossible de charger les paramètres de l’application.", unavailable: "Cette page n’est pas disponible dans cette édition.",
+    accept: "J’accepte les conditions d’utilisation et les règles de la communauté.", english: "Le texte juridique est disponible en anglais.",
+    safety: "Sécurité du salon", target: "Joueur", reportRoom: "Signaler le salon", reportPlayer: "Signaler le joueur", reportAnswer: "Signaler la réponse", reported: "Signalement envoyé.",
+    block: "Bloquer et quitter", blockConfirm: "Bloquer cette personne et quitter le salon ? Tu peux la débloquer dans Confidentialité.",
+    delete: "Supprimer les données invité", deleteConfirm: "Supprimer tes données invité et quitter le salon ? Cette action est irréversible.", deleted: "Données invité supprimées.",
+    blocks: "Personnes bloquées", loadBlocks: "Voir les personnes bloquées", noBlocks: "Aucune personne bloquée.", unblock: "Débloquer",
+    pending: "En attente", resolved: "Résolu", dismissed: "Classé", all: "Tous", resolve: "Résoudre", dismiss: "Classer",
+    emptyReports: "Aucun signalement ne correspond au filtre.", reportStatus: "État du signalement", answer: "Réponse", room: "Salon",
+  },
+};
+
+export function usePlayStrings() {
+  const [language] = useLanguage();
+  return strings[language];
+}

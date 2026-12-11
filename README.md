@@ -35,6 +35,27 @@ bun run start
 
 Guest identity is held in an HTTP-only cookie scoped to a browser profile. Clearing that profile's cookies loses its guest session. Private rooms require an invitation; public rooms appear in discovery only while the host is connected and the room is open.
 
+
+## Play edition, privacy, and moderation
+
+The default edition is `web`. Play is a separate, English-prompt edition with reviewed built-in pairs across the existing topic filters. It does not machine-translate prompts, use host-written pairs, accept community suggestions, enable Spicy prompts, or call the external text-to-speech service. The interface may still use its selected locale. These restrictions apply only to Play; the web catalog and gameplay, including its Spicy probability, remain unchanged.
+
+Run Play locally with a separate database file:
+
+```sh
+APP_EDITION=play DATABASE_PATH=data/impostor-play.sqlite bun run dev
+```
+
+For production, give Play its own HTTPS origin and a fresh, dedicated persistent volume/database; do not point it at the web database. Configure `APP_EDITION=play`, `APP_ORIGIN` for the Play origin, `WEB_APP_ORIGIN` for the distinct existing web origin, a private `ADMIN_TOKEN`, and `PRIVACY_CONTACT_EMAIL` with an actual monitored privacy/deletion contact. Play production refuses startup without moderator configuration, the contact, and distinct HTTPS origins. The example environment file intentionally supplies no contact address. The Compose defaults choose `impostor-play.sqlite` for Play and `impostor.sqlite` for web within `DATA_DIRECTORY`; use a separate fresh volume for the Play deployment.
+
+Play requires guest consent to terms version `1` before creating or joining a room, changing its name, submitting an answer, reporting, or blocking. Leaving, deleting the guest session, accepting terms, and managing one's block list do not require prior consent. Its initial reviewed prompts are English-only; non-English prompt settings are rejected while interface locales remain available.
+
+`DELETE /api/session` revokes the cookie's guest session, removes current membership and linked retained room recap data, and deletes linked suggestions, blocks, and reports. The user-facing privacy page explains cookie-based deletion and directs people who lost their cookie to the configured contact. New session-to-player links allow deletion after a guest has voluntarily left. Legacy room text from before those links existed may be untraceable and remain; deletion does not match by display name or claim to erase unrelated guests' data.
+
+Play reports are available to moderators at `GET /api/admin/reports` (optional `?status=pending|resolved|dismissed`). Resolve or dismiss with `PATCH /api/admin/reports/:id` and `{ "status": "resolved" }` or `{ "status": "dismissed" }`. A resolved report may include `action`: `remove_player` removes the reported player from that room; `ban_player` removes them and blocks rejoining that room; `remove_room` closes the reported room and disconnects its members. These are room-scoped actions, not global account bans. Requests authenticate with the configured bearer token or `X-Admin-Token`. Reports not deleted with a linked guest session expire after 90 days.
+
+Database compatibility: opening an existing web v1 database with this binary migrates it to schema v2. The currently deployed v1 binary cannot reopen a database after that migration. Do not restart or migrate the existing web deployment for this task; launch Play with fresh, separate storage. The database edition marker prevents accidental web/Play reuse.
+
 ## Suggest a question
 
 Choose **Suggest a question** on Home or Questions, or open `/suggest` directly. No account or room is needed. Write one short question, choose its category and language, and mark it Spicy only if it is for adults. Questions are sent for review, not added directly to games.

@@ -14,6 +14,8 @@ import {
   playVoteSound,
 } from "./sfx";
 import { pitchForParticipantIndex, speakText, stopSpeaking, useTtsEnabled } from "./tts";
+import { useEdition } from "./AppEdition";
+import { RoomSafety } from "./RoomSafety";
 
 type ActiveRound = NonNullable<PartySnapshot["round"]>;
 type RoundParticipant = ActiveRound["participants"][number];
@@ -375,16 +377,23 @@ export function Round({
   busy,
   act,
   onLeave,
+  onBlocked,
+  canPostContent = true,
 }: {
   snapshot: PartySnapshot;
   connected: boolean;
   busy: boolean;
   act: UsePartyResult["act"];
   onLeave(): void;
+  onBlocked?(): void;
+  canPostContent?: boolean;
 }) {
   const [lang] = useLanguage();
   const t = getStrings(lang);
-  const [ttsEnabled] = useTtsEnabled();
+  const { config } = useEdition();
+  const [voiceEnabled] = useTtsEnabled();
+  const webVoice = config?.edition === "web";
+  const ttsEnabled = webVoice && voiceEnabled;
   const lastSpokenKeyRef = useRef<string | null>(null);
   const round = snapshot.round;
   const sameRoom = snapshot.settings.playMode === "same_room";
@@ -486,18 +495,12 @@ export function Round({
   }, [round?.id, round?.participants.length, sameRoom, snapshot.phase]);
 
   useEffect(() => {
-    if (!ttsEnabled) {
-      stopSpeaking();
-    }
-  }, [ttsEnabled]);
-
-  useEffect(() => {
-    return () => stopSpeaking();
-  }, []);
+    if (webVoice) return () => stopSpeaking();
+  }, [webVoice]);
 
   useEffect(() => {
     if (!ttsEnabled || !round || !mayPlaySharedAudio) {
-      if (!ttsEnabled || !mayPlaySharedAudio) stopSpeaking();
+      if (webVoice && (!ttsEnabled || !mayPlaySharedAudio)) stopSpeaking();
       return;
     }
 
@@ -539,6 +542,7 @@ export function Round({
     snapshot.phase,
     speechLang,
     ttsEnabled,
+    webVoice,
   ]);
 
   if (!round || snapshot.phase === "lobby") {
@@ -615,6 +619,7 @@ export function Round({
   useEffect(() => {
     if (
       !round ||
+      !canPostContent ||
       snapshot.phase !== "answering" ||
       meIsReady ||
       !connected ||
@@ -630,7 +635,7 @@ export function Round({
     }
     autoSubmittedRoundRef.current = round.id;
     void sendAction(snapshot.code, { type: "save_draft", answer: trimmed }, "answering", round.id).catch(() => {});
-  }, [answerDraft, answerSeconds, connected, meIsReady, round?.id, snapshot.code, snapshot.phase]);
+  }, [answerDraft, answerSeconds, canPostContent, connected, meIsReady, round?.id, snapshot.code, snapshot.phase]);
 
   const progressLabel =
     snapshot.phase === "answering"
@@ -669,7 +674,7 @@ export function Round({
 
   const submitAnswer = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (!answerDraft.trim() || !connected || busy || isReady || answerSeconds === 0) {
+    if (!answerDraft.trim() || !canPostContent || !connected || busy || isReady || answerSeconds === 0) {
       return;
     }
     const action: PartyAction = { type: "submit_answer", answer: answerDraft };
@@ -701,6 +706,14 @@ export function Round({
     snapshot.phase === "voting" ||
     snapshot.phase === "results";
 
+  const revealCount = snapshot.phase === "answers"
+    ? answerReveal.roundId === round.id ? answerReveal.count : 0
+    : roster.length;
+  const answersVisible = isBoardPhase && (!sameRoom || snapshot.phase === "results");
+  const canReportAnswer = config?.edition === "play" && answersVisible
+    ? (playerId: string) => Boolean(round.answers?.[playerId]) &&
+      roster.some(({ id }, index) => id === playerId && index < revealCount)
+    : undefined;
   const votes = round.votes ?? {};
   const participantsById = new Map(roster.map((participant) => [participant.id, participant]));
   const impostor =
@@ -764,6 +777,10 @@ export function Round({
           </span>
         )}
       </section>
+      {config?.edition === "play" && onBlocked && (
+        <RoomSafety snapshot={snapshot} disabled={!connected || busy || !canPostContent}
+          canReportAnswer={canReportAnswer} onBlocked={onBlocked} />
+      )}
 
       {showNextRound && (
         <div className="next-round-control">
@@ -870,7 +887,7 @@ export function Round({
               value={answerDraft}
               maxLength={80}
               autoComplete="off"
-              disabled={!connected || busy || isReady || answerSeconds === 0}
+              disabled={!connected || busy || !canPostContent || isReady || answerSeconds === 0}
               onChange={(event) => setAnswerState({ roundId: round.id, value: event.target.value })}
               placeholder={t.round.answerPlaceholder}
               aria-describedby="answer-help"
@@ -884,6 +901,7 @@ export function Round({
               disabled={
                 !connected ||
                 busy ||
+                !canPostContent ||
                 isReady ||
                 answerSeconds === 0 ||
                 !answerDraft.trim()
@@ -1045,13 +1063,9 @@ export function Round({
               round={round}
               selfId={snapshot.selfId}
               hostId={snapshot.hostId}
-              showAnswers={!sameRoom || snapshot.phase === "results"}
+              showAnswers={answersVisible}
               reveal={snapshot.phase === "answers"}
-              revealedCount={
-                snapshot.phase === "answers" && answerReveal.roundId === round.id
-                  ? answerReveal.count
-                  : roster.length
-              }
+              revealedCount={revealCount}
               revealStepRemainder={
                 snapshot.phase === "answers" && answerReveal.roundId === round.id
                   ? answerReveal.stepRemainder

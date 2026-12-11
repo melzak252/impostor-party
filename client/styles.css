@@ -3306,3 +3306,110 @@ input:focus-visible, select:focus-visible, textarea:focus-visible {
   accent-color: var(--sun);
   cursor: pointer;
 }
+
+.info-page {
+  display: grid;
+  justify-items: start;
+  gap: 20px;
+}
+
+.info-page > .page-title,
+.info-page > a,
+.info-page > .muted,
+.info-page > [role] {
+  color: #fff;
+}
+
+.info-page .page-title {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.info-page > .card { width: 100%; }
+
+.play-panel,
+.edition-gate {
+  padding: clamp(14px, 3vw, 24px);
+}
+
+.play-panel h2,
+.play-panel h3 { margin: 0 0 10px; }
+
+.policy-copy {
+  overflow-wrap: anywhere;
+}
+
+.policy-copy h2:not(:first-child) { margin-top: 20px; }
+.policy-copy li + li { margin-top: 6px; }
+
+.play-consent,
+.play-panel-content {
+  display: grid;
+  justify-items: start;
+  gap: 12px;
+}
+
+.play-consent p,
+.play-panel-content p { margin: 0; }
+.play-consent-label,
+.practice-choice {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  gap: 10px;
+}
+
+.play-consent-label input,
+.practice-choice input {
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  flex: 0 0 auto;
+  accent-color: var(--ink);
+}
+
+.home-shell > .play-panel { margin: 18px 0; }
+.room-safety { margin-block: 14px; }
+.room-safety summary { min-height: 44px; padding-block: 10px; font-weight: 800; cursor: pointer; }
+.room-safety[open] summary { margin-bottom: 8px; }
+.room-safety .field-stack { width: min(100%, 22rem); }
+
+.guest-block-list {
+  padding-left: 0;
+  list-style: none;
+}
+
+.guest-block-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  margin-block: 8px;
+}
+
+.play-moderation-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 12px;
+}
+
+.play-moderation-form > .field-stack { flex: 1 1 12rem; }
+.play-report-row {
+  display: block;
+  overflow-wrap: anywhere;
+}
+
+.report-evidence { white-space: pre-wrap; }
+.practice-panel form { display: grid; justify-items: start; gap: 12px; }
+.practice-choices {
+  width: 100%;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  margin: 0;
+}
+
+.practice-choices legend { padding: 0; font-weight: 800; }
+.practice-choice { cursor: pointer; }

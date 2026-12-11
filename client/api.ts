@@ -1,11 +1,14 @@
 import { z } from "zod";
 import {
   ActionRequestSchema,
+  APP_EDITION_SCHEMA,
   ColorIdSchema,
   MAX_PLAYERS,
   PartySettingsSchema,
   PhaseSchema,
   QuestionPairSchema,
+  SafetyReportKindSchema,
+  SafetyReportStatusSchema,
   type ActionRequest,
   type CreateSuggestionBody,
   type GameLanguage,
@@ -13,10 +16,37 @@ import {
   type PartySettings,
   type PartySnapshot,
   type Phase,
+  type SafetyReportKind,
+  type SafetyReportStatus,
+  type UpdateSafetyReportBody,
 } from "../shared/protocol";
+
+const AppConfigSchema = z.object({
+  edition: APP_EDITION_SCHEMA,
+  termsVersion: z.string().min(1),
+  privacyContactEmail: z.email().optional(),
+});
+const OkResponseSchema = z.object({ ok: z.literal(true) });
+const ReportsSchema = z.object({ reports: z.array(z.object({
+  id: z.string(),
+  kind: SafetyReportKindSchema,
+  playerName: z.string(),
+  text: z.string(),
+  createdAt: z.number(),
+  status: SafetyReportStatusSchema,
+})) });
+const BlocksSchema = z.object({ blocks: z.array(z.object({ id: z.string(), playerName: z.string() })) });
+
+export type AppConfig = z.infer<typeof AppConfigSchema>;
+export type ReportKind = SafetyReportKind;
+export type ReportStatus = SafetyReportStatus;
+export type ModerationReport = z.infer<typeof ReportsSchema>["reports"][number];
+export type GuestBlock = z.infer<typeof BlocksSchema>["blocks"][number];
+export type ModerationAction = NonNullable<UpdateSafetyReportBody["action"]>;
 
 export interface SessionResponse {
   currentPartyCode: string | null;
+  acceptedTermsVersion?: string | null;
 }
 
 export interface PublicParty {
@@ -102,7 +132,10 @@ const ErrorResponseSchema = z.object({
   error: z.object({ code: z.string(), message: z.string() }).strict(),
   snapshot: PartySnapshotSchema.optional(),
 }).strict();
-const SessionResponseSchema = z.object({ currentPartyCode: z.string().nullable() }).strict();
+const SessionResponseSchema = z.object({
+  currentPartyCode: z.string().nullable(),
+  acceptedTermsVersion: z.string().nullable().optional(),
+}).strict();
 const PublicPartyListSchema = z.object({
   parties: z.array(z.object({
     code: z.string(),
@@ -122,7 +155,7 @@ function toApiError(error: unknown): ApiError {
   return new ApiError("NETWORK_ERROR", "Unable to reach the party server. Check your connection and try again.", 0);
 }
 
-async function request(path: string, init?: RequestInit): Promise<unknown> {
+async function request(path: string, init?: Omit<RequestInit, "headers"> & { headers?: Record<string, string> }): Promise<unknown> {
   let response: Response;
   try {
     response = await fetch(path, {
@@ -131,6 +164,7 @@ async function request(path: string, init?: RequestInit): Promise<unknown> {
       headers: {
         Accept: "application/json",
         ...(init?.body !== undefined ? { "Content-Type": "application/json" } : {}),
+        ...init?.headers,
       },
     });
   } catch (error) {
@@ -150,6 +184,67 @@ async function request(path: string, init?: RequestInit): Promise<unknown> {
     throw new ApiError(parsed.data.error.code, parsed.data.error.message, response.status, parsed.data.snapshot);
   }
   return payload;
+}
+
+function readResponse<T>(schema: z.ZodType<T>, payload: unknown): T {
+  const parsed = schema.safeParse(payload);
+  if (!parsed.success) throw new ApiError("INTERNAL_ERROR", "The server returned an invalid response.", 500);
+  return parsed.data;
+}
+
+export async function getAppConfig(signal?: AbortSignal): Promise<AppConfig> {
+  return readResponse(AppConfigSchema, await request("/api/app-config", { signal }));
+}
+
+export async function acceptTerms(version: string): Promise<void> {
+  readResponse(OkResponseSchema, await request("/api/terms", { method: "POST", body: JSON.stringify({ version }) }));
+}
+
+export async function deleteSession(): Promise<void> {
+  readResponse(OkResponseSchema, await request("/api/session", { method: "DELETE" }));
+}
+
+export async function reportContent(code: string, kind: ReportKind, playerId: string): Promise<void> {
+  readResponse(OkResponseSchema, await request(`/api/parties/${encodeURIComponent(code)}/reports`, {
+    method: "POST",
+    body: JSON.stringify({ playerId, kind }),
+  }));
+}
+
+export async function blockPlayer(code: string, playerId: string): Promise<void> {
+  readResponse(LeftResponseSchema, await request(`/api/parties/${encodeURIComponent(code)}/blocks`, {
+    method: "POST",
+    body: JSON.stringify({ playerId }),
+  }));
+}
+
+export async function listReports(token: string, status: ReportStatus | "all"): Promise<ModerationReport[]> {
+  const query = status === "all" ? "" : `?status=${status}`;
+  const payload = await request(`/api/admin/reports${query}`, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  return readResponse(ReportsSchema, payload).reports;
+}
+
+export async function updateReport(
+  token: string,
+  id: string,
+  status: Exclude<ReportStatus, "pending">,
+  action?: ModerationAction,
+): Promise<void> {
+  readResponse(OkResponseSchema, await request(`/api/admin/reports/${encodeURIComponent(id)}`, {
+    method: "PATCH",
+    headers: { Authorization: `Bearer ${token}` },
+    body: JSON.stringify({ status, action }),
+  }));
+}
+
+export async function listBlocks(): Promise<GuestBlock[]> {
+  return readResponse(BlocksSchema, await request("/api/blocks")).blocks;
+}
+
+export async function unblockGuest(id: string): Promise<void> {
+  readResponse(OkResponseSchema, await request(`/api/blocks/${encodeURIComponent(id)}`, { method: "DELETE" }));
 }
 
 function requireSnapshot(payload: unknown): PartySnapshot {

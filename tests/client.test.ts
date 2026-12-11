@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { PartySnapshot } from "../shared/protocol";
-import { listParties, normalizePartyCode } from "../client/api";
+import { createSession, getAppConfig, listParties, listReports, normalizePartyCode, reportContent } from "../client/api";
 import { Round } from "../client/Round";
 import { playCueOncePerKey, playFlipSound, playQuestionSound } from "../client/sfx";
 
@@ -11,6 +11,73 @@ test("party codes normalize case, spaces, and pasted hyphens without accepting e
   expect(normalizePartyCode("abc 234")).toBe("ABC234");
   expect(normalizePartyCode("ABC1O4")).toBeNull();
   expect(normalizePartyCode("ABC23")).toBeNull();
+});
+
+test("edition discovery rejects malformed config rather than assuming ordinary web", async () => {
+  const fetchBefore = globalThis.fetch;
+  globalThis.fetch = Object.assign(async () => Response.json({
+    edition: "play",
+    termsVersion: "play-v1",
+    privacyContactEmail: "privacy@example.test",
+  }), { preconnect: fetchBefore.preconnect });
+  try {
+    expect(await getAppConfig()).toEqual({
+      edition: "play",
+      termsVersion: "play-v1",
+      privacyContactEmail: "privacy@example.test",
+    });
+    globalThis.fetch = Object.assign(async () => Response.json({
+      edition: "unknown",
+      termsVersion: "play-v1",
+    }), { preconnect: fetchBefore.preconnect });
+    await expect(getAppConfig()).rejects.toThrow();
+  } finally {
+    globalThis.fetch = fetchBefore;
+  }
+});
+
+test("reporting sends only the selected target, not user-entered evidence", async () => {
+  const fetchBefore = globalThis.fetch;
+  globalThis.fetch = Object.assign(async (path: string, init?: RequestInit) => {
+    expect(path).toBe("/api/parties/ABC234/reports");
+    expect(init?.method).toBe("POST");
+    expect(JSON.parse(String(init?.body))).toEqual({ playerId: "other", kind: "answer" });
+    return Response.json({ ok: true });
+  }, { preconnect: fetchBefore.preconnect }) as typeof fetch;
+  try {
+    await reportContent("ABC234", "answer", "other");
+  } finally {
+    globalThis.fetch = fetchBefore;
+  }
+});
+
+test("the guest session recognizes previously accepted Play terms without sending acceptance", async () => {
+  const fetchBefore = globalThis.fetch;
+  globalThis.fetch = Object.assign(async (path: string, init?: RequestInit) => {
+    expect(path).toBe("/api/session");
+    expect(JSON.parse(String(init?.body))).toEqual({});
+    return Response.json({ currentPartyCode: null, acceptedTermsVersion: "play-v1" });
+  }, { preconnect: fetchBefore.preconnect }) as typeof fetch;
+  try {
+    expect((await createSession()).acceptedTermsVersion).toBe("play-v1");
+  } finally {
+    globalThis.fetch = fetchBefore;
+  }
+});
+
+test("moderators can filter reports with a bearer credential", async () => {
+  const fetchBefore = globalThis.fetch;
+  const report = { id: "report-id", kind: "answer" as const, playerName: "Morgan", text: "Evidence", status: "resolved" as const, createdAt: 1 };
+  globalThis.fetch = Object.assign(async (path: string, init?: RequestInit) => {
+    expect(path).toBe("/api/admin/reports?status=resolved");
+    expect(new Headers(init?.headers).get("Authorization")).toBe("Bearer test-credential");
+    return Response.json({ reports: [report] });
+  }, { preconnect: fetchBefore.preconnect }) as typeof fetch;
+  try {
+    expect(await listReports("test-credential", "resolved")).toEqual([report]);
+  } finally {
+    globalThis.fetch = fetchBefore;
+  }
 });
 
 test("public discovery accepts rooms advertising the playable capacity", async () => {
@@ -55,7 +122,7 @@ const round: NonNullable<PartySnapshot["round"]> = {
   myNextRoundVote: true,
 };
 
-function renderRound(phase: PartySnapshot["phase"], currentRound = round) {
+function renderRound(phase: PartySnapshot["phase"], currentRound = round, playMode?: "same_room") {
   return renderToStaticMarkup(createElement(Round, {
     snapshot: {
       code: "ABC234",
@@ -63,7 +130,7 @@ function renderRound(phase: PartySnapshot["phase"], currentRound = round) {
       phase,
       hostId: "host",
       selfId: "host",
-      settings: { visibility: "private", questionRevealMode: "ready", questionSource: "builtin" },
+      settings: { visibility: "private", questionRevealMode: "ready", questionSource: "builtin", playMode },
       players: participants.map((participant) => ({
         ...participant,
         connected: participant.id !== "offline",
@@ -87,6 +154,12 @@ test("the answers board keeps the normal and impostor prompts out of the copy su
   expect(html).not.toContain("Copy question");
   expect(html).not.toContain(round.normalQuestion!);
   expect(html).not.toContain(round.impostorQuestion!);
+});
+
+test("same-room voting does not render answers before results", () => {
+  const currentRound = { ...round, answers: { other: "Unrevealed garden gate answer" } };
+  expect(renderRound("voting", currentRound, "same_room")).not.toContain("Unrevealed garden gate answer");
+  expect(renderRound("results", currentRound, "same_room")).toContain("Unrevealed garden gate answer");
 });
 
 test("results give each disclosed prompt a copy control and keep next-round voting available with an offline seat", () => {

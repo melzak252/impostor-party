@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useState, type Dispatch, type FormEvent, type SetStateAction } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import { MAX_PLAYERS, MIN_PLAYERS } from "../shared/protocol";
 import {
@@ -15,6 +15,9 @@ import {
 import { useParty } from "./useParty";
 import { PlayerFace } from "./PlayerFace";
 import { getStrings, LANGUAGE_OPTIONS, useLanguage, type SupportedLanguage, type TranslationStrings } from "./i18n";
+import { useEdition } from "./AppEdition";
+import { PlayConsent } from "./PlayConsent";
+import { usePlayStrings } from "./playStrings";
 
 function validName(value: string, t: TranslationStrings): string | null {
   const name = value.trim();
@@ -26,6 +29,8 @@ function validName(value: string, t: TranslationStrings): string | null {
 function Header() {
   const [lang, setLang] = useLanguage();
   const t = getStrings(lang);
+  const { config } = useEdition();
+  const play = usePlayStrings();
 
   return (
     <header className="topbar">
@@ -35,9 +40,10 @@ function Header() {
       </Link>
       <div style={{ display: "flex", alignItems: "center", gap: "10px", flexWrap: "wrap", justifyContent: "flex-end" }}>
         <span className="eyebrow">{t.home.eyebrow}</span>
-        <Link to="/questions" className="secondary link-button header-questions-btn">
+        {config?.edition === "web" && <Link to="/questions" className="secondary link-button header-questions-btn">
           {t.home.questionsButton}
-        </Link>
+        </Link>}
+        {config?.edition === "play" && <Link to="/support" className="secondary link-button">{play.support}</Link>}
         <select
           aria-label="Language"
           value={lang}
@@ -57,7 +63,7 @@ function Header() {
 
 function useSavedParty(
   code: string,
-  setSession: (session: SessionResponse) => void,
+  setSession: Dispatch<SetStateAction<SessionResponse | null>>,
   setMessage: (message: string) => void,
   t: TranslationStrings,
 ) {
@@ -66,15 +72,15 @@ function useSavedParty(
   const errorCode = error?.code;
   useEffect(() => {
     if (removedReason) {
-      setSession({ currentPartyCode: null });
+      setSession((value) => ({ ...value, currentPartyCode: null }));
       setMessage(removedReason === "kicked"
         ? t.home.removedKicked
         : removedReason === "expired" ? t.home.removedExpired : t.home.removedLeft);
     } else if (status === "not-member" || errorCode === "PARTY_NOT_FOUND") {
-      setSession({ currentPartyCode: null });
+      setSession((value) => ({ ...value, currentPartyCode: null }));
       setMessage(t.lobby.notInParty);
     } else if (status === "different-party") {
-      setSession({ currentPartyCode });
+      setSession((value) => ({ ...value, currentPartyCode }));
     }
   }, [currentPartyCode, errorCode, removedReason, status, setSession, setMessage, t]);
   return party;
@@ -84,6 +90,8 @@ export function Home() {
   const navigate = useNavigate();
   const [lang] = useLanguage();
   const t = getStrings(lang);
+  const { config } = useEdition();
+  const play = usePlayStrings();
   const [session, setSession] = useState<SessionResponse | null>(null);
   const [sessionLoading, setSessionLoading] = useState(true);
   const [sessionError, setSessionError] = useState<string | null>(null);
@@ -96,6 +104,7 @@ export function Home() {
   const [message, setMessage] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const currentParty = useSavedParty(session?.currentPartyCode ?? "", setSession, setMessage, t);
+  const needsTerms = config?.edition === "play" && session?.acceptedTermsVersion !== config.termsVersion;
 
   useEffect(() => {
     let active = true;
@@ -158,15 +167,15 @@ export function Home() {
   const handleCreate = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const playerName = requireName();
-    if (!playerName || !session || sessionLoading || session.currentPartyCode || busy) return;
+    if (!playerName || !session || sessionLoading || session.currentPartyCode || busy || needsTerms) return;
     setBusy(true);
     setMessage(null);
     try {
-      const snapshot = await createParty(playerName, "private", lang);
+      const snapshot = await createParty(playerName, "private", config?.edition === "web" ? lang : undefined);
       navigate(`/party/${snapshot.code}`);
     } catch (error) {
       setMessage(describeApiError(error));
-      if (error instanceof ApiError && error.code === "ALREADY_IN_PARTY") reloadSession();
+      if (error instanceof ApiError && ["ALREADY_IN_PARTY", "TERMS_REQUIRED"].includes(error.code)) reloadSession();
     } finally {
       setBusy(false);
     }
@@ -179,7 +188,7 @@ export function Home() {
       setMessage(t.home.invalidCode);
       return;
     }
-    if (!playerName || !session || sessionLoading || session.currentPartyCode || busy) return;
+    if (!playerName || !session || sessionLoading || session.currentPartyCode || busy || needsTerms) return;
     setBusy(true);
     setMessage(null);
     try {
@@ -187,7 +196,7 @@ export function Home() {
       navigate(`/party/${snapshot.code}`);
     } catch (error) {
       setMessage(describeApiError(error));
-      if (error instanceof ApiError && error.code === "ALREADY_IN_PARTY") reloadSession();
+      if (error instanceof ApiError && ["ALREADY_IN_PARTY", "TERMS_REQUIRED"].includes(error.code)) reloadSession();
     } finally {
       setBusy(false);
     }
@@ -209,12 +218,12 @@ export function Home() {
     if (!currentCode || busy || !currentParty.connected) return;
     setBusy(true);
     const result = await currentParty.act({ type: "leave" });
-    if (result && "left" in result) setSession({ currentPartyCode: null });
+    if (result && "left" in result) setSession((value) => ({ ...value, currentPartyCode: null }));
     setBusy(false);
   };
 
   const currentCode = session?.currentPartyCode;
-  const cannotJoin = sessionLoading || !session || Boolean(currentCode) || busy;
+  const cannotJoin = sessionLoading || !session || Boolean(currentCode) || busy || needsTerms;
 
   return (
     <main className="app-shell home-shell">
@@ -262,7 +271,10 @@ export function Home() {
           <p className="eyebrow">{t.home.heroEyebrow}</p>
           <h1>{t.home.heroTitleLine1}<br /><span>{t.home.heroTitleLine2}</span></h1>
           <p>{t.home.heroBody}</p>
-          <Link to="/suggest" className="secondary link-button">{t.suggest.title}</Link>
+          <div className="button-row">
+            <Link to="/practice" className="secondary link-button">{play.practice}</Link>
+            {config?.edition === "web" && <Link to="/suggest" className="secondary link-button">{t.suggest.title}</Link>}
+          </div>
           <div className="hero-facts">
             <span><strong>{MIN_PLAYERS}–{MAX_PLAYERS}</strong> {t.home.factHomies}</span>
             <span><strong>1</strong> {t.home.factOddPrompt}</span>
@@ -301,6 +313,14 @@ export function Home() {
           </div>
         </div>
       </section>
+      {session && !sessionLoading && needsTerms && config && (
+        <section className="card play-panel">
+          <h2>{play.terms}</h2>
+          <PlayConsent key={config.termsVersion} version={config.termsVersion} onAccepted={(acceptedTermsVersion) => {
+            setSession((value) => value && { ...value, acceptedTermsVersion });
+          }} />
+        </section>
+      )}
 
       <div className="home-grid">
         <section className="card form-card create-room-card">
@@ -327,7 +347,7 @@ export function Home() {
             <button
               className="primary full-button"
               type="submit"
-              disabled={!session || sessionLoading || Boolean(currentCode) || busy || Boolean(validName(name, t))}
+              disabled={cannotJoin || Boolean(validName(name, t))}
             >
               {busy ? t.home.creatingRoom : t.home.createButton}
             </button>
@@ -419,7 +439,9 @@ export function Home() {
       <footer className="page-footer">
         <span>{t.home.footerLeft}</span>
         <span>
-          <Link to="/questions">{t.home.questionsButton}</Link> · {t.home.footerRight}
+          <Link to="/privacy">{play.privacy}</Link> · <Link to="/terms">{play.terms}</Link> ·{" "}
+          <Link to="/support">{play.support}</Link>
+          {config?.edition === "web" && <> · <Link to="/questions">{t.home.questionsButton}</Link> · {t.home.footerRight}</>}
         </span>
       </footer>
     </main>
@@ -431,6 +453,7 @@ export function JoinPage() {
   const navigate = useNavigate();
   const [lang] = useLanguage();
   const t = getStrings(lang);
+  const { config } = useEdition();
   const code = normalizePartyCode(rawCode);
   const [session, setSession] = useState<SessionResponse | null>(null);
   const [loading, setLoading] = useState(true);
@@ -440,6 +463,7 @@ export function JoinPage() {
   const [busy, setBusy] = useState(false);
   const [retry, setRetry] = useState(0);
   const currentParty = useSavedParty(session?.currentPartyCode ?? "", setSession, setMessage, t);
+  const needsTerms = config?.edition === "play" && session?.acceptedTermsVersion !== config.termsVersion;
 
   useEffect(() => {
     let active = true;
@@ -463,7 +487,7 @@ export function JoinPage() {
     setBusy(true);
     setMessage(null);
     const result = await currentParty.act({ type: "leave" });
-    if (result && "left" in result) setSession({ currentPartyCode: null });
+    if (result && "left" in result) setSession((value) => ({ ...value, currentPartyCode: null }));
     setBusy(false);
   };
 
@@ -474,7 +498,7 @@ export function JoinPage() {
       setMessage(validation);
       return;
     }
-    if (!code || !session || session.currentPartyCode || busy) return;
+    if (!code || !session || session.currentPartyCode || busy || needsTerms) return;
     setBusy(true);
     setMessage(null);
     try {
@@ -482,7 +506,7 @@ export function JoinPage() {
       navigate(`/party/${snapshot.code}`);
     } catch (cause) {
       setMessage(describeApiError(cause));
-      if (cause instanceof ApiError && cause.code === "ALREADY_IN_PARTY") setRetry((number) => number + 1);
+      if (cause instanceof ApiError && ["ALREADY_IN_PARTY", "TERMS_REQUIRED"].includes(cause.code)) setRetry((number) => number + 1);
     } finally {
       setBusy(false);
     }
@@ -556,7 +580,12 @@ export function JoinPage() {
               disabled={busy}
             />
             <p className="muted small-copy">{t.join.joinSeatNote}</p>
-            <button className="primary full-button" type="submit" disabled={busy || !session}>
+            {session && needsTerms && config && (
+              <PlayConsent key={config.termsVersion} version={config.termsVersion} onAccepted={(acceptedTermsVersion) => {
+                setSession((value) => value && { ...value, acceptedTermsVersion });
+              }} />
+            )}
+            <button className="primary full-button" type="submit" disabled={busy || !session || needsTerms}>
               {busy ? t.join.joining : t.home.letMeIn}
             </button>
           </form>

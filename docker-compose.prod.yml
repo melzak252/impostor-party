@@ -22,8 +22,11 @@ services:
       NODE_ENV: production
       HOST: 0.0.0.0
       PORT: 3000
+      APP_EDITION: ${APP_EDITION:-web}
       APP_ORIGIN: ${APP_ORIGIN:?APP_ORIGIN must be set, e.g. https://party.example.com}
-      DATABASE_PATH: /data/impostor.sqlite
+      WEB_APP_ORIGIN: ${WEB_APP_ORIGIN:-}
+      DATA_DIRECTORY: /data
+      PRIVACY_CONTACT_EMAIL: ${PRIVACY_CONTACT_EMAIL:-}
       ADMIN_TOKEN: ${ADMIN_TOKEN:-}
     volumes:
       - impostor_data:/data

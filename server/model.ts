@@ -11,5 +11,5 @@ export interface PartyState {
   id: string; code: string; roomName?: string; version: number; createdAt: number; updatedAt: number; hostId: string; phase: Phase;
   settings: PartySettings; players: PlayerState[]; customQuestions: Array<{ id: string; normalQuestion: string; impostorQuestion: string }>;
   usedQuestionIds: string[]; usedNormalQuestions?: string[]; lastRoundNumber: number; round: RoundState | null;
-  bannedSessionHashes: string[]; notice: { type: "round_cancelled"; playerName: string } | null;
+  bannedSessionHashes: string[]; notice: { type: "round_cancelled"; playerName: string; playerId?: string } | null;
 }

@@ -35,12 +35,16 @@ function normalizePair(normalQuestion: string, impostorQuestion: string): Omit<Q
   return { normalQuestion: normal, impostorQuestion: impostor };
 }
 
-function eligibleQuestions(state: PartyState): readonly QuestionPair[] {
-  const builtin = getBuiltinQuestionPairs(
-    Boolean(state.settings.spicyMode),
-    state.settings.language ?? "en",
-    state.settings.enabledTopics,
-  );
+function eligibleQuestions(state: PartyState, context: PartyActionContext): readonly QuestionPair[] {
+  const spicyMode = context.isPlayEdition ? false : Boolean(state.settings.spicyMode);
+  const builtin = context.questionPairs
+    ? context.questionPairs(spicyMode, state.settings.language ?? "en", state.settings.enabledTopics)
+    : getBuiltinQuestionPairs(
+      spicyMode,
+      state.settings.language ?? "en",
+      state.settings.enabledTopics,
+    );
+  if (context.isPlayEdition) return builtin;
   switch (state.settings.questionSource) {
     case "builtin":
       return builtin;
@@ -110,12 +114,13 @@ function startRound(state: PartyState, context: PartyActionContext, mode: "start
     throw new PartyError("NOT_READY", 409, "A round requires 3 to 6 players; everyone must be connected to start from the lobby.");
   }
 
-  const availableQuestions = eligibleQuestions(state);
+  const availableQuestions = eligibleQuestions(state, context);
   if (availableQuestions.length === 0) {
     throw new PartyError("NO_QUESTIONS", 409, "Add a custom question pair or choose a source with available questions.");
   }
 
-  const friendlyPairIds = state.settings.spicyMode
+  const spicyMode = context.isPlayEdition ? false : Boolean(state.settings.spicyMode);
+  const friendlyPairIds = spicyMode
     ? new Set(
         getBuiltinQuestionPairs(
           false,
@@ -124,7 +129,7 @@ function startRound(state: PartyState, context: PartyActionContext, mode: "start
         ).map((pair) => pair.id),
       )
     : null;
-  const customPairIds = state.settings.spicyMode && state.settings.questionSource !== "builtin"
+  const customPairIds = spicyMode && state.settings.questionSource !== "builtin"
     ? new Set(state.customQuestions.map((pair) => pair.id))
     : null;
   const usedQuestionIds = new Set(state.usedQuestionIds);
@@ -184,7 +189,8 @@ function startRound(state: PartyState, context: PartyActionContext, mode: "start
   }
 
   const isSpicy =
-    friendlyPairIds !== null
+    !context.isPlayEdition
+    && friendlyPairIds !== null
     && state.settings.questionSource !== "custom"
     && !(customPairIds?.has(selectedPair.id) ?? false)
     && !friendlyPairIds.has(selectedPair.id);

@@ -24,7 +24,7 @@ export function projectParty(state: PartyState, viewerId: string, connectedIds: 
       score: player.score ?? 0,
     })),
     round: null,
-    notice: state.notice ? { ...state.notice } : null,
+    notice: state.notice ? { type: state.notice.type, playerName: state.notice.playerName } : null,
   };
 
   if (state.phase === "lobby" && viewer.id === state.hostId) {
