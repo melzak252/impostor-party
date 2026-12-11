@@ -59,10 +59,20 @@ jobs:
         uses: docker/metadata-action@c299e40c65443455700f0fdfc63efafe5b349051 # v5
         with:
           images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
+          flavor: latest=false
           tags: |
             type=ref,event=tag
             type=raw,value=latest,enable=${{ github.ref == 'refs/heads/main' }}
             type=sha,format=long
+      - name: Guard versioned releases from updating latest
+        if: startsWith(github.ref, 'refs/tags/')
+        env:
+          TAGS: ${{ steps.meta.outputs.tags }}
+        run: |
+          if printf '%s\n' "$TAGS" | grep -Fxq "$REGISTRY/$IMAGE_NAME:latest"; then
+            echo "::error::Version tags must not publish the mutable latest tag."
+            exit 1
+          fi
 
       - name: Build and push Docker image
         uses: docker/build-push-action@ca052bb54ab0790a636c9b5f226502c73d547a25 # v5

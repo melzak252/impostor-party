@@ -898,7 +898,10 @@ test("an expired member cancels the active round before its simultaneous reveal 
     const answers = await jsonRequest(app, `/api/parties/${code}`, { cookie: host.cookie });
     const revealAt = numberField(record(field(snapshot(answers), "round")), "questionRevealAt");
 
+    const disconnectedUpdate = nextPartySnapshot(sockets[0]!, (value) =>
+      arrayField(value, "players").map((player) => field(player, "connected")).join(",") === "true,true,false");
     await closePartySocket(sockets[2]!);
+    await disconnectedUpdate;
     const disconnected = await jsonRequest(app, `/api/parties/${code}`, { cookie: host.cookie });
     expect(arrayField(snapshot(disconnected), "players").map((player) => field(player, "connected"))).toEqual([true, true, false]);
     now = revealAt + 60_000;
