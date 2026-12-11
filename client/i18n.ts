@@ -104,6 +104,12 @@ export interface TranslationStrings {
     online: string;
     offline: string;
   };
+  audio: {
+    settings: string;
+    musicVolume: string;
+    soundEffects: string;
+    soundEffectsVolume: string;
+  };
   home: {
     eyebrow: string;
     enterName: string;
@@ -243,8 +249,7 @@ export interface TranslationStrings {
     showCode: string;
     copied: string;
     copyInviteLink: string;
-    copyThisLink: string;
-    selectableInviteLink: string;
+    copyInviteFailed: string;
     inviteNote: string;
     partySeats: string;
     seatNumber: (num: string) => string;
@@ -426,9 +431,6 @@ export interface TranslationStrings {
     rerollVoted: (votes: number, needed: number) => string;
     nextRoundVote: string;
     nextRoundProgress: (votes: number, needed: number) => string;
-    copyQuestion: string;
-    questionCopied: string;
-    questionCopyFailed: string;
     backToLobby: string;
   };
 }
@@ -450,6 +452,12 @@ const en: TranslationStrings = {
     youSuffix: " (you)",
     online: "Online",
     offline: "Offline",
+  },
+  audio: {
+    settings: "Audio settings",
+    musicVolume: "Music volume",
+    soundEffects: "Sound effects",
+    soundEffectsVolume: "Sound effects volume",
   },
   home: {
     eyebrow: `${MIN_PLAYERS}–${MAX_PLAYERS} players · 1 sus prompt`,
@@ -592,8 +600,7 @@ const en: TranslationStrings = {
     showCode: "Show code",
     copied: "Copied!",
     copyInviteLink: "Copy invite link",
-    copyThisLink: "Copy this invite link",
-    selectableInviteLink: "Selectable invite link",
+    copyInviteFailed: "Couldn't copy the invite link.",
     inviteNote: "Drop this link in the group chat to fill the seats.",
     partySeats: "Party seats",
     seatNumber: (num) => `Seat ${num}`,
@@ -786,11 +793,8 @@ const en: TranslationStrings = {
     votingInstruction: "Pick the player you think had the fake prompt, then lock in your vote.",
     rerollVote: (votes, needed) => `Reroll question (${votes}/${needed})`,
     rerollVoted: (votes, needed) => `Reroll voted (${votes}/${needed})`,
-    nextRoundVote: "Next round",
+    nextRoundVote: "Vote for next round",
     nextRoundProgress: (votes, needed) => `${votes}/${needed} votes needed`,
-    copyQuestion: "Copy question",
-    questionCopied: "Question copied.",
-    questionCopyFailed: "Couldn't copy. Select the question text to copy it manually.",
     backToLobby: "Back to lobby",
   },
 };
@@ -812,6 +816,12 @@ const pl: TranslationStrings = {
     youSuffix: " (ty)",
     online: "Online",
     offline: "Offline",
+  },
+  audio: {
+    settings: "Ustawienia dźwięku",
+    musicVolume: "Głośność muzyki",
+    soundEffects: "Efekty dźwiękowe",
+    soundEffectsVolume: "Głośność efektów dźwiękowych",
   },
   home: {
     eyebrow: `${MIN_PLAYERS}–${MAX_PLAYERS} ziomków · 1 podejrzane pytanie`,
@@ -954,8 +964,7 @@ const pl: TranslationStrings = {
     showCode: "Pokaż kod",
     copied: "Skopiowano!",
     copyInviteLink: "Kopiuj link zaproszenia",
-    copyThisLink: "Skopiuj ten link zaproszenia",
-    selectableInviteLink: "Link zaproszenia do zaznaczenia",
+    copyInviteFailed: "Nie udało się skopiować linku zaproszenia.",
     inviteNote: "Wrzuć ten link na czat, żeby zapełnić miejsca.",
     partySeats: "Miejsca w pokoju",
     seatNumber: (num) => `Miejsce ${num}`,
@@ -1147,11 +1156,8 @@ const pl: TranslationStrings = {
     votingInstruction: "Wybierz gracza, który Twoim zdaniem miał inne pytanie, i zatwierdź głos.",
     rerollVote: (votes, needed) => `Zmień pytanie (${votes}/${needed})`,
     rerollVoted: (votes, needed) => `Chcesz zmiany (${votes}/${needed})`,
-    nextRoundVote: "Następna runda",
+    nextRoundVote: "Zagłosuj za następną rundą",
     nextRoundProgress: (votes, needed) => `${votes}/${needed} wymaganych głosów`,
-    copyQuestion: "Kopiuj pytanie",
-    questionCopied: "Skopiowano pytanie.",
-    questionCopyFailed: "Nie udało się skopiować. Zaznacz tekst pytania, aby skopiować go ręcznie.",
     backToLobby: "Powrót do lobby",
   },
 };
@@ -1173,6 +1179,12 @@ const es: TranslationStrings = {
     youSuffix: " (tú)",
     online: "En línea",
     offline: "Desconectado",
+  },
+  audio: {
+    settings: "Ajustes de audio",
+    musicVolume: "Volumen de música",
+    soundEffects: "Efectos de sonido",
+    soundEffectsVolume: "Volumen de efectos de sonido",
   },
   home: {
     eyebrow: `${MIN_PLAYERS}–${MAX_PLAYERS} amigos · 1 pregunta falsa`,
@@ -1315,8 +1327,7 @@ const es: TranslationStrings = {
     showCode: "Mostrar código",
     copied: "¡Copiado!",
     copyInviteLink: "Copiar enlace",
-    copyThisLink: "Copia este enlace de invitación",
-    selectableInviteLink: "Enlace de invitación seleccionable",
+    copyInviteFailed: "No se pudo copiar el enlace de invitación.",
     inviteNote: "Pasa este enlace al chat para llenar los asientos.",
     partySeats: "Asientos de la sala",
     seatNumber: (num) => `Asiento ${num}`,
@@ -1508,11 +1519,8 @@ const es: TranslationStrings = {
     votingInstruction: "Elige al jugador que crees que tuvo la pregunta falsa y confirma tu voto.",
     rerollVote: (votes, needed) => `Cambiar pregunta (${votes}/${needed})`,
     rerollVoted: (votes, needed) => `Votado cambiar (${votes}/${needed})`,
-    nextRoundVote: "Siguiente ronda",
+    nextRoundVote: "Votar por la siguiente ronda",
     nextRoundProgress: (votes, needed) => `${votes}/${needed} votos necesarios`,
-    copyQuestion: "Copiar pregunta",
-    questionCopied: "Pregunta copiada.",
-    questionCopyFailed: "No se pudo copiar. Selecciona el texto de la pregunta para copiarlo manualmente.",
     backToLobby: "Volver al lobby",
   },
 };
@@ -1534,6 +1542,12 @@ const de: TranslationStrings = {
     youSuffix: " (du)",
     online: "Online",
     offline: "Offline",
+  },
+  audio: {
+    settings: "Audioeinstellungen",
+    musicVolume: "Musiklautstärke",
+    soundEffects: "Soundeffekte",
+    soundEffectsVolume: "Lautstärke der Soundeffekte",
   },
   home: {
     eyebrow: `${MIN_PLAYERS}–${MAX_PLAYERS} Leute · 1 verdächtige Frage`,
@@ -1676,8 +1690,7 @@ const de: TranslationStrings = {
     showCode: "Code zeigen",
     copied: "Kopiert!",
     copyInviteLink: "Einladungslink kopieren",
-    copyThisLink: "Diesen Einladungslink kopieren",
-    selectableInviteLink: "Auswählbarer Einladungslink",
+    copyInviteFailed: "Der Einladungslink konnte nicht kopiert werden.",
     inviteNote: "Schick diesen Link in den Gruppenchat, um die Plätze zu füllen.",
     partySeats: "Plätze im Raum",
     seatNumber: (num) => `Platz ${num}`,
@@ -1869,11 +1882,8 @@ const de: TranslationStrings = {
     votingInstruction: "Wähle die Person, die vermutlich die falsche Frage hatte, und gib deine Stimme ab.",
     rerollVote: (votes, needed) => `Frage neu würfeln (${votes}/${needed})`,
     rerollVoted: (votes, needed) => `Für Neu-Wurf (${votes}/${needed})`,
-    nextRoundVote: "Nächste Runde",
+    nextRoundVote: "Für die nächste Runde stimmen",
     nextRoundProgress: (votes, needed) => `${votes} von ${needed} nötigen Stimmen`,
-    copyQuestion: "Frage kopieren",
-    questionCopied: "Frage kopiert.",
-    questionCopyFailed: "Kopieren fehlgeschlagen. Markiere den Fragetext, um ihn manuell zu kopieren.",
     backToLobby: "Zurück zur Lobby",
   },
 };
@@ -1895,6 +1905,12 @@ const fr: TranslationStrings = {
     youSuffix: " (toi)",
     online: "En ligne",
     offline: "Hors ligne",
+  },
+  audio: {
+    settings: "Réglages audio",
+    musicVolume: "Volume de la musique",
+    soundEffects: "Effets sonores",
+    soundEffectsVolume: "Volume des effets sonores",
   },
   home: {
     eyebrow: `${MIN_PLAYERS}–${MAX_PLAYERS} joueurs · 1 question louche`,
@@ -2037,8 +2053,7 @@ const fr: TranslationStrings = {
     showCode: "Afficher le code",
     copied: "Copié !",
     copyInviteLink: "Copier le lien d'invitation",
-    copyThisLink: "Copie ce lien d'invitation",
-    selectableInviteLink: "Lien d'invitation sélectionnable",
+    copyInviteFailed: "Impossible de copier le lien d'invitation.",
     inviteNote: "Envoie ce lien dans le groupe pour remplir les places.",
     partySeats: "Places du salon",
     seatNumber: (num) => `Place ${num}`,
@@ -2230,11 +2245,8 @@ const fr: TranslationStrings = {
     votingInstruction: "Choisis la personne qui avait selon toi la fausse question, puis confirme ton vote.",
     rerollVote: (votes, needed) => `Changer la question (${votes}/${needed})`,
     rerollVoted: (votes, needed) => `Vote pour changer (${votes}/${needed})`,
-    nextRoundVote: "Manche suivante",
+    nextRoundVote: "Voter pour la manche suivante",
     nextRoundProgress: (votes, needed) => `${votes}/${needed} votes nécessaires`,
-    copyQuestion: "Copier la question",
-    questionCopied: "Question copiée.",
-    questionCopyFailed: "Impossible de copier. Sélectionne le texte de la question pour le copier manuellement.",
     backToLobby: "Retour au salon",
   },
 };

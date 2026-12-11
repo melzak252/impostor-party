@@ -101,6 +101,7 @@ const RoundSnapshotSchema = z.object({
   answerDeadlineAt: z.number().nullable(),
   questionRevealAt: z.number().nullable(),
   voteDeadlineAt: z.number().nullable(),
+  voteTimeRemainingMs: z.number().nonnegative().optional(),
   rerollVotes: z.number().int().nonnegative(),
   rerollThreshold: z.number().int().positive(),
   myRerollVote: z.boolean(),

@@ -8,6 +8,7 @@ import { AppEdition, EditionGate } from "./AppEdition";
 import { PrivacyPage, TermsPage } from "./Legal";
 import { PracticePage, SupportPage } from "./Practice";
 import { ReportModeration } from "./ReportModeration";
+import { AudioPlaybackLifecycle } from "./AudioControls";
 
 function NotFound() {
   return (
@@ -23,6 +24,7 @@ function NotFound() {
 export default function App() {
   return (
     <BrowserRouter>
+      <AudioPlaybackLifecycle />
       <Routes>
         <Route path="/practice" element={<PracticePage />} />
         <Route element={<AppEdition><Outlet /></AppEdition>}>

@@ -11,8 +11,9 @@ import {
   type SupportedLanguage,
 } from "./i18n";
 import { PlayerFace } from "./PlayerFace";
+import { AudioControls } from "./AudioControls";
 import { Round } from "./Round";
-import { isLobbyMusicPlaying, startLobbyMusic, stopLobbyMusic, useAudioVolume, useMusicEnabled } from "./sfx";
+import { stopLobbyMusic } from "./sfx";
 import { isTtsSupported, useTtsEnabled } from "./tts";
 import { useParty, type UsePartyResult } from "./useParty";
 import { useEdition } from "./AppEdition";
@@ -55,132 +56,6 @@ function LanguageSelect() {
   );
 }
 
-function SpeakerSvg({ muted }: { muted: boolean }) {
-  return (
-    <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" className="volume-svg">
-      <path
-        d="M4 9.5 H8.5 L14 4.5 V19.5 L8.5 14.5 H4 Z"
-        fill="currentColor"
-        stroke="#1A103D"
-        strokeWidth="2.2"
-        strokeLinejoin="round"
-      />
-      {muted ? (
-        <path
-          d="M17.5 9 L21.5 15 M21.5 9 L17.5 15"
-          fill="none"
-          stroke="#FF5A5F"
-          strokeWidth="2.6"
-          strokeLinecap="round"
-        />
-      ) : (
-        <>
-          <path
-            d="M17 8.5 Q19.5 12 17 15.5"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2.4"
-            strokeLinecap="round"
-          />
-          <path
-            d="M19.5 6 Q23 12 19.5 18"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2.4"
-            strokeLinecap="round"
-          />
-        </>
-      )}
-    </svg>
-  );
-}
-
-function VoiceToggle() {
-  const [volume, setVolume] = useAudioVolume();
-  const lastVolumeRef = useRef(volume > 0 ? volume : 0.7);
-  if (volume > 0) lastVolumeRef.current = volume;
-  const muted = volume <= 0;
-
-  const toggleMute = () => {
-    if (muted) {
-      setVolume(lastVolumeRef.current > 0 ? lastVolumeRef.current : 0.7);
-    } else {
-      setVolume(0);
-    }
-  };
-
-  return (
-    <div className="volume-popover-wrap">
-      <div className="volume-popover" role="group" aria-label="Volume">
-        <button
-          type="button"
-          className="volume-edge-btn"
-          aria-label="Mute"
-          onClick={() => setVolume(0)}
-        >
-          <SpeakerSvg muted={true} />
-        </button>
-        <input
-          className="voice-volume-slider"
-          type="range"
-          min={0}
-          max={100}
-          step={1}
-          value={Math.round(volume * 100)}
-          aria-label="Volume"
-          onChange={(event) => setVolume(Number(event.target.value) / 100)}
-        />
-        <button
-          type="button"
-          className="volume-edge-btn"
-          aria-label="Max volume"
-          onClick={() => setVolume(1)}
-        >
-          <SpeakerSvg muted={false} />
-        </button>
-      </div>
-      <button
-        type="button"
-        className={`volume-icon-btn${muted ? " is-muted" : ""}`}
-        aria-label={muted ? "Unmute audio" : "Mute audio"}
-        aria-pressed={muted}
-        onClick={toggleMute}
-      >
-        <SpeakerSvg muted={muted} />
-      </button>
-    </div>
-  );
-}
-function MusicToggle() {
-  const [lang] = useLanguage();
-  const t = getStrings(lang);
-  const [enabled, setEnabled] = useMusicEnabled();
-
-
-  const updateMusic = () => {
-    if (enabled && !isLobbyMusicPlaying()) {
-      startLobbyMusic();
-      return;
-    }
-    const next = !enabled;
-    setEnabled(next);
-    if (next) startLobbyMusic();
-    else stopLobbyMusic();
-  };
-
-  return (
-    <button
-      className="quiet-button"
-      type="button"
-      title={t.lobby.musicDescription}
-      aria-label={`${t.lobby.music}: ${enabled ? t.lobby.musicOn : t.lobby.musicOff}`}
-      aria-pressed={enabled}
-      onClick={updateMusic}
-    >
-      {t.lobby.music}: {enabled ? t.lobby.musicOn : t.lobby.musicOff}
-    </button>
-  );
-}
 
 
 function TopBar({ showMusic = false }: { showMusic?: boolean }) {
@@ -194,7 +69,7 @@ function TopBar({ showMusic = false }: { showMusic?: boolean }) {
       </Link>
       <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
         <span className="eyebrow">{t.lobby.eyebrow}</span>
-        {showMusic && <MusicToggle />}
+        {showMusic && <AudioControls />}
         <LanguageSelect />
       </div>
     </header>
@@ -240,30 +115,54 @@ function ConnectionStatus({ connected, removed }: { connected: boolean; removed:
     : <span className="status-pill offline">{t.lobby.reconnectingShort}</span>;
 }
 
+function copyInviteWithTextarea(url: string): boolean {
+  const previousFocus = document.activeElement;
+  const textarea = document.createElement("textarea");
+  textarea.className = "invite-clipboard-target";
+  textarea.value = url;
+  textarea.readOnly = true;
+  textarea.tabIndex = -1;
+  textarea.setAttribute("aria-hidden", "true");
+  document.body.append(textarea);
+  try {
+    textarea.focus({ preventScroll: true });
+    textarea.select();
+    return document.execCommand("copy");
+  } catch {
+    return false;
+  } finally {
+    textarea.remove();
+    if (previousFocus instanceof HTMLElement) previousFocus.focus({ preventScroll: true });
+  }
+}
+
 function InviteLink({ code }: { code: string }) {
   const [lang] = useLanguage();
   const t = getStrings(lang);
-  const [copyFailed, setCopyFailed] = useState(false);
-  const [copied, setCopied] = useState(false);
+  const [copyStatus, setCopyStatus] = useState<"copied" | "failed" | null>(null);
   const [showCode, setShowCode] = useState(false);
-  const input = useRef<HTMLInputElement>(null);
-  const url = `${window.location.origin}/join/${code}`;
+
+  useEffect(() => {
+    if (copyStatus !== "copied") return;
+    const timer = window.setTimeout(() => setCopyStatus(null), 2_000);
+    return () => window.clearTimeout(timer);
+  }, [copyStatus]);
 
   const copy = async () => {
+    setShowCode(false);
+    setCopyStatus(null);
+    const url = `${window.location.origin}/join/${code}`;
     try {
-      if (!navigator.clipboard?.writeText) throw new Error("Clipboard unavailable");
-      await navigator.clipboard.writeText(url);
-      setCopied(true);
-      setCopyFailed(false);
-      window.setTimeout(() => setCopied(false), 2_000);
+      const clipboard = navigator.clipboard;
+      if (clipboard?.writeText) {
+        await clipboard.writeText(url);
+        setCopyStatus("copied");
+        return;
+      }
     } catch {
-      setCopied(false);
-      setCopyFailed(true);
-      window.setTimeout(() => {
-        input.current?.focus();
-        input.current?.select();
-      }, 0);
+      // Fall back when clipboard access is denied.
     }
+    setCopyStatus(copyInviteWithTextarea(url) ? "copied" : "failed");
   };
 
   return (
@@ -281,23 +180,14 @@ function InviteLink({ code }: { code: string }) {
             {showCode ? t.lobby.hideCode : t.lobby.showCode}
           </button>
         </div>
-        <strong id="party-join-code" className="code-text" hidden={!showCode}>{code}</strong>
+        <strong id="party-join-code" className="code-text" hidden={!showCode}>{showCode ? code : null}</strong>
       </div>
       <button type="button" className="secondary" onClick={() => void copy()}>
-        {copied ? t.lobby.copied : t.lobby.copyInviteLink}
+        {copyStatus === "copied" ? t.lobby.copied : t.lobby.copyInviteLink}
       </button>
-      {copyFailed && (
-        <label className="fallback-link">
-          <span className="field-label">{t.lobby.copyThisLink}</span>
-          <input
-            ref={input}
-            value={url}
-            readOnly
-            onFocus={(event) => event.currentTarget.select()}
-            aria-label={t.lobby.selectableInviteLink}
-          />
-        </label>
-      )}
+      <p className={copyStatus === "failed" ? "small-copy" : "sr-only"} role="status">
+        {copyStatus === "copied" ? t.lobby.copied : copyStatus === "failed" ? t.lobby.copyInviteFailed : ""}
+      </p>
     </div>
   );
 }
@@ -933,8 +823,7 @@ function LobbyView({
             <span>{t.common.brand}</span>
           </Link>
           <div className="round-party-controls">
-            {config?.edition === "web" && <VoiceToggle />}
-            <MusicToggle />
+            <AudioControls />
             <LanguageSelect />
             <ConnectionStatus connected={connected} removed={Boolean(removedReason)} />
           </div>
@@ -1174,7 +1063,6 @@ export function PartyPage() {
   const currentPartyCode = party.currentPartyCode !== party.code ? party.currentPartyCode : null;
   const currentParty = useParty(currentPartyCode ?? "");
   const [leavingOther, setLeavingOther] = useState(false);
-  useEffect(() => () => stopLobbyMusic(), [rawCode]);
   useEffect(() => {
     if (party.removedReason) stopLobbyMusic();
   }, [party.removedReason]);

@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-export const APP_VERSION = "1.4.1";
+export const APP_VERSION = "1.4.2";
 export const APP_EDITION_SCHEMA = z.enum(["web", "play"]);
 export type AppEdition = z.infer<typeof APP_EDITION_SCHEMA>;
 export const TERMS_VERSION = "1";
@@ -99,6 +99,7 @@ export interface PlayerSnapshot { id: string; name: string; colorId: ColorId; co
 export interface RoundSnapshot {
   id: string; number: number; matchRound: number; totalRounds: number; isSpicy: boolean; canVote: boolean; participants: Array<{ id: string; name: string; colorId: ColorId }>;
   privateQuestion: string; myAnswer: string | null; myVote: string | null; answerDeadlineAt: number | null; questionRevealAt: number | null; voteDeadlineAt: number | null;
+  voteTimeRemainingMs?: number;
   rerollVotes: number; rerollThreshold: number; myRerollVote: boolean;
   nextRoundVotes: number; nextRoundThreshold: number; myNextRoundVote: boolean;
   answers?: Record<string, string>; normalQuestion?: string; impostorQuestion?: string; impostorId?: string; votes?: Record<string, string>;

@@ -4,7 +4,19 @@ import { renderToStaticMarkup } from "react-dom/server";
 import type { PartySnapshot } from "../shared/protocol";
 import { createSession, getAppConfig, listParties, listReports, normalizePartyCode, reportContent } from "../client/api";
 import { Round } from "../client/Round";
-import { playCueOncePerKey, playFlipSound, playQuestionSound } from "../client/sfx";
+import { AudioControls } from "../client/AudioControls";
+import {
+  getMusicEnabled,
+  getMusicVolume,
+  getSoundVolume,
+  playCueOncePerKey,
+  playFlipSound,
+  playQuestionSound,
+  setMusicVolume,
+  setSoundVolume,
+  startLobbyMusic,
+  stopLobbyMusic,
+} from "../client/sfx";
 
 test("party codes normalize case, spaces, and pasted hyphens without accepting excluded letters", () => {
   expect(normalizePartyCode("  abc-234  ")).toBe("ABC234");
@@ -149,9 +161,8 @@ function renderRound(phase: PartySnapshot["phase"], currentRound = round, playMo
   }));
 }
 
-test("the answers board keeps the normal and impostor prompts out of the copy surface", () => {
+test("the answers board keeps the normal and impostor prompts private before the reveal", () => {
   const html = renderRound("answers");
-  expect(html).not.toContain("Copy question");
   expect(html).not.toContain(round.normalQuestion!);
   expect(html).not.toContain(round.impostorQuestion!);
 });
@@ -162,16 +173,16 @@ test("same-room voting does not render answers before results", () => {
   expect(renderRound("results", currentRound, "same_room")).toContain("Unrevealed garden gate answer");
 });
 
-test("results give each disclosed prompt a copy control and keep next-round voting available with an offline seat", () => {
+test("results reveal both prompts and keep next-round voting available with an offline seat", () => {
   const html = renderRound("results");
-  expect(html.match(/>Copy question<\/button>/g)).toHaveLength(2);
-  expect(html).toContain(round.normalQuestion!);
-  expect(html).toContain(round.impostorQuestion!);
-  const button = html.match(/<button[^>]*next-round-button[^>]*>/)?.[0];
+  const headings = Array.from(html.matchAll(/<h2\b[^>]*>([^<]*)<\/h2>/g), ([, text]) => text);
+  expect(headings).toContain(round.normalQuestion!);
+  expect(headings).toContain(round.impostorQuestion!);
+  const button = html.match(/<button\b[^>]*>[\s\S]*?<\/button>/g)?.find((candidate) => candidate.includes(">Vote for next round<"));
   expect(button).toContain('aria-pressed="true"');
   expect(button).not.toContain("disabled");
   expect(html).toContain("1/3 votes needed");
-  expect(renderRound("results", { ...round, matchRound: 3 })).not.toContain("Next round");
+  expect(renderRound("results", { ...round, matchRound: 3 })).not.toContain("Vote for next round");
 });
 
 test("round cues play once per key across repeated effect setup", () => {
@@ -225,4 +236,110 @@ test("card placement and question reveal cues stay quiet", () => {
       else Reflect.deleteProperty(globalThis, key);
     }
   }
+});
+test("music is enabled on a fresh browser but respects an explicit opt-out", () => {
+  const keys = ["window", "localStorage"] as const;
+  const originalDescriptors = new Map(keys.map((key) => [key, Object.getOwnPropertyDescriptor(globalThis, key)]));
+  const values = new Map<string, string>();
+  Object.defineProperty(globalThis, "window", {
+    value: { dispatchEvent: () => true, addEventListener: () => {}, removeEventListener: () => {} },
+    configurable: true,
+  });
+  Object.defineProperty(globalThis, "localStorage", {
+    value: {
+      getItem: (key: string) => values.get(key) ?? null,
+      setItem: (key: string, value: string) => values.set(key, value),
+    },
+    configurable: true,
+  });
+  try {
+    expect(getMusicEnabled()).toBe(true);
+    values.set("impostor_music_enabled", "false");
+    expect(getMusicEnabled()).toBe(false);
+  } finally {
+    for (const [key, descriptor] of originalDescriptors) {
+      if (descriptor) Object.defineProperty(globalThis, key, descriptor);
+      else Reflect.deleteProperty(globalThis, key);
+    }
+  }
+});
+
+test("music volume is independent from sound volume and uses the refreshed track URL", () => {
+  const keys = ["Audio", "window", "localStorage"] as const;
+  const originalDescriptors = new Map(keys.map((key) => [key, Object.getOwnPropertyDescriptor(globalThis, key)]));
+  const values = new Map<string, string>();
+  const audios: Array<{ src: string; volume: number; paused: boolean }> = [];
+  const timers: Array<() => void> = [];
+  class FakeAudio {
+    volume = 1;
+    paused = true;
+    loop = false;
+    preload = "auto";
+    constructor(public src: string) {
+      audios.push(this);
+    }
+    addEventListener() {}
+    play() {
+      this.paused = false;
+      return Promise.resolve();
+    }
+    pause() {
+      this.paused = true;
+    }
+    removeAttribute() {}
+    load() {}
+  }
+  let now = Date.now();
+  const originalNow = Date.now;
+  Date.now = () => now;
+  Object.defineProperty(globalThis, "Audio", { value: FakeAudio, configurable: true });
+  Object.defineProperty(globalThis, "window", {
+    value: {
+      dispatchEvent: () => true,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      setInterval: (callback: () => void) => {
+        timers.push(callback);
+        return timers.length;
+      },
+      clearInterval: () => {},
+    },
+    configurable: true,
+  });
+  Object.defineProperty(globalThis, "localStorage", {
+    value: {
+      getItem: (key: string) => values.get(key) ?? null,
+      setItem: (key: string, value: string) => values.set(key, value),
+    },
+    configurable: true,
+  });
+  try {
+    setSoundVolume(0.25);
+    expect(getSoundVolume()).toBe(0.25);
+    expect(getMusicVolume()).toBe(0.65);
+    setMusicVolume(0.65);
+    startLobbyMusic();
+
+    expect(audios[0]?.src).toBe("/audio/lobby.ogg?v=2");
+    expect(audios[0]?.volume).toBeCloseTo(0.65 * 0.45);
+  } finally {
+    stopLobbyMusic();
+    now += 300;
+    timers[0]?.();
+    Date.now = originalNow;
+    for (const [key, descriptor] of originalDescriptors) {
+      if (descriptor) Object.defineProperty(globalThis, key, descriptor);
+      else Reflect.deleteProperty(globalThis, key);
+    }
+  }
+});
+test("shared audio controls expose independent, accessible volume sliders", () => {
+  const html = renderToStaticMarkup(createElement(AudioControls));
+
+  expect(html.match(/type="range"/g)).toHaveLength(2);
+  expect(html).toContain('aria-label="Music volume"');
+  expect(html).toContain('aria-label="Sound effects volume"');
+  expect(html).toContain(">Music</span>");
+  expect(html).toContain(">Sound effects</span>");
+  expect(html).toContain("Music: On");
 });

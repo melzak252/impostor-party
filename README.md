@@ -54,7 +54,7 @@ Play requires guest consent to terms version `1` before creating or joining a ro
 
 Play reports are available to moderators at `GET /api/admin/reports` (optional `?status=pending|resolved|dismissed`). Resolve or dismiss with `PATCH /api/admin/reports/:id` and `{ "status": "resolved" }` or `{ "status": "dismissed" }`. A resolved report may include `action`: `remove_player` removes the reported player from that room; `ban_player` removes them and blocks rejoining that room; `remove_room` closes the reported room and disconnects its members. These are room-scoped actions, not global account bans. Requests authenticate with the configured bearer token or `X-Admin-Token`. Reports not deleted with a linked guest session expire after 90 days.
 
-Database compatibility: opening an existing web v1 database with this binary migrates it to schema v2. The currently deployed v1 binary cannot reopen a database after that migration. Do not restart or migrate the existing web deployment for this task; launch Play with fresh, separate storage. The database edition marker prevents accidental web/Play reuse.
+Database compatibility: starting this version against an existing web schema v1 database automatically migrates it to schema v2. Take a consistent backup of the web database before deploying an image that migrates it. A v1 binary cannot reopen a migrated database; to roll back to v1, stop the app and restore the pre-migration backup before starting the old image. Restoring the backup discards writes made after it was taken. Keep Play on separate storage; the database edition marker prevents accidental web/Play reuse.
 
 ## Suggest a question
 

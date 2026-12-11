@@ -14,6 +14,7 @@ import {
 } from "./api";
 import { useParty } from "./useParty";
 import { PlayerFace } from "./PlayerFace";
+import { AudioControls } from "./AudioControls";
 import { getStrings, LANGUAGE_OPTIONS, useLanguage, type SupportedLanguage, type TranslationStrings } from "./i18n";
 import { useEdition } from "./AppEdition";
 import { PlayConsent } from "./PlayConsent";
@@ -40,6 +41,7 @@ function Header() {
       </Link>
       <div style={{ display: "flex", alignItems: "center", gap: "10px", flexWrap: "wrap", justifyContent: "flex-end" }}>
         <span className="eyebrow">{t.home.eyebrow}</span>
+        <AudioControls />
         {config?.edition === "web" && <Link to="/questions" className="secondary link-button header-questions-btn">
           {t.home.questionsButton}
         </Link>}

@@ -185,6 +185,7 @@ export class PartyService {
   private readonly sockets = new Map<string, Map<string, Set<PartySocket>>>();
   private gameActionHandler: PartyActionHandler | null = null;
   private deadlineHandler: PhaseDeadlineHandler | null = null;
+  private voteWake: { deadlineAt: number; timer: ReturnType<typeof setTimeout> } | null = null;
   private isStopping = false;
   private isMaintaining = false;
   private lastReportCleanupAt = 0;
@@ -209,6 +210,7 @@ export class PartyService {
 
   stop(): void {
     this.isStopping = true;
+    this.scheduleVoteWake(null);
   }
 
   createSession(): SessionInfo {
@@ -469,8 +471,8 @@ export class PartyService {
 
   applyAction(rawCode: string, sessionHash: string, request: ActionRequest): { left: true } | { snapshot: PartySnapshot } {
     const code = normalizePartyCode(rawCode);
-    this.maintenance();
     const now = this.now();
+    this.maintenance(now);
     const outcome = this.store.transaction(() => {
       this.requireSession(sessionHash, now);
       const state = this.store.getPartyByCode(code);
@@ -617,6 +619,12 @@ export class PartyService {
       if (outcome.reason === "left") return { left: true };
       if (outcome.snapshot) return { snapshot: outcome.snapshot };
       throw new Error("A kick removed the acting host");
+    }
+    if (request.action.type === "vote") {
+      const deadlineAt = outcome.snapshot.round?.voteDeadlineAt;
+      if (deadlineAt != null && (!this.voteWake || deadlineAt < this.voteWake.deadlineAt)) {
+        this.scheduleVoteWake(deadlineAt);
+      }
     }
     if (outcome.kind === "changed") this.broadcast(outcome.partyId);
     return { snapshot: outcome.snapshot };
@@ -886,11 +894,10 @@ export class PartyService {
     if (changed) this.broadcast(identity.partyId);
   }
 
-  maintenance(): void {
+  maintenance(now = this.now()): void {
     if (this.isStopping || this.isMaintaining) return;
     this.isMaintaining = true;
     try {
-      const now = this.now();
       this.runMaintenance(now, this.store.listParties());
     } finally {
       this.isMaintaining = false;
@@ -1003,6 +1010,7 @@ export class PartyService {
 
   private advanceDeadlines(now: number, partiesById: Map<string, PartyState>): void {
     if (!this.deadlineHandler || this.isStopping) return;
+    let nextVoteDeadlineAt: number | null = null;
     for (const state of partiesById.values()) {
       const changed = this.store.transaction(() => {
         if (!this.deadlineHandler) return false;
@@ -1013,7 +1021,25 @@ export class PartyService {
         return true;
       });
       if (changed) this.broadcast(state.id);
+      const voteDeadlineAt = state.phase === "voting" ? state.round?.voteDeadlineAt : null;
+      if (voteDeadlineAt != null && (nextVoteDeadlineAt === null || voteDeadlineAt < nextVoteDeadlineAt)) {
+        nextVoteDeadlineAt = voteDeadlineAt;
+      }
     }
+    this.scheduleVoteWake(nextVoteDeadlineAt);
+  }
+
+  private scheduleVoteWake(deadlineAt: number | null): void {
+    if ((this.voteWake?.deadlineAt ?? null) === deadlineAt) return;
+    if (this.voteWake) clearTimeout(this.voteWake.timer);
+    this.voteWake = null;
+    if (deadlineAt === null) return;
+    const timer = setTimeout(() => {
+      this.voteWake = null;
+      try { this.maintenance(); }
+      catch { console.error("Party maintenance failed"); }
+    }, Math.max(0, deadlineAt - this.now()));
+    this.voteWake = { deadlineAt, timer };
   }
 
   private generateCode(): string {
@@ -1083,6 +1109,9 @@ export class PartyService {
 
   private snapshot(state: PartyState, viewerId: string, connectedIds: ReadonlySet<string>): PartySnapshot {
     const snapshot = projectParty(state, viewerId, connectedIds);
+    if (snapshot.phase === "voting" && snapshot.round?.voteDeadlineAt != null) {
+      snapshot.round.voteTimeRemainingMs = Math.max(0, snapshot.round.voteDeadlineAt - this.now());
+    }
     if (this.edition === "play") delete snapshot.customQuestions;
     return snapshot;
   }

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import type { SupportedLanguage } from "./i18n";
-import { getAudioVolume, subscribeToAudioVolumeChange } from "./sfx";
+import { getSoundVolume, subscribeToSoundVolumeChange } from "./sfx";
 
 const TTS_STORAGE_KEY = "impostor_tts_enabled";
 const TTS_EVENT = "impostor-tts-change";
@@ -17,7 +17,7 @@ let currentAudio: HTMLAudioElement | null = null;
 const audioQueue: Array<{ text: string; lang: SupportedLanguage }> = [];
 let isPlayingAudio = false;
 let speechGeneration = 0;
-subscribeToAudioVolumeChange((volume) => {
+subscribeToSoundVolumeChange((volume) => {
   if (volume <= 0) {
     stopSpeaking();
   } else if (currentAudio) {
@@ -127,7 +127,7 @@ function pickVoiceForLanguage(lang: SupportedLanguage): SpeechSynthesisVoice | n
 }
 
 function speakWithWebSpeech(text: string, lang: SupportedLanguage, interrupt = false): void {
-  if (!isWebSpeechSupported() || getAudioVolume() <= 0) return;
+  if (!isWebSpeechSupported() || getSoundVolume() <= 0) return;
   try {
     if (interrupt) {
       window.speechSynthesis.cancel();
@@ -137,7 +137,7 @@ function speakWithWebSpeech(text: string, lang: SupportedLanguage, interrupt = f
     utterance.lang = voice?.lang ?? LANG_LOCALES[lang][0];
     if (voice) utterance.voice = voice;
     utterance.rate = 1.15;
-    utterance.volume = getAudioVolume();
+    utterance.volume = getSoundVolume();
     utterance.pitch = 1;
     window.speechSynthesis.speak(utterance);
   } catch {
@@ -147,7 +147,7 @@ function speakWithWebSpeech(text: string, lang: SupportedLanguage, interrupt = f
 
 function playNextQueuedAudio(generation: number): void {
   if (generation !== speechGeneration) return;
-  if (getAudioVolume() <= 0) {
+  if (getSoundVolume() <= 0) {
     stopSpeaking();
     return;
   }
@@ -161,7 +161,7 @@ function playNextQueuedAudio(generation: number): void {
   const url = `/api/tts?lang=${encodeURIComponent(next.lang)}&text=${encodeURIComponent(next.text)}`;
   const audio = new Audio(url);
   audio.playbackRate = 1.18;
-  audio.volume = getAudioVolume();
+  audio.volume = getSoundVolume();
   currentAudio = audio;
 
   const finish = () => {
@@ -232,7 +232,7 @@ export function speakText(
     rate?: number;
   },
 ): void {
-  if (!isTtsSupported() || getAudioVolume() <= 0) return;
+  if (!isTtsSupported() || getSoundVolume() <= 0) return;
   const trimmed = text.trim();
   if (!trimmed) return;
 

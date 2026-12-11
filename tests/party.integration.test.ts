@@ -746,6 +746,9 @@ test("the automatic question reveal is exact, stale actions return a safe snapsh
       targetPlayerId: playerIds[1]!,
     });
     expect(impostorVote.response.status).toBe(403);
+    const lockingSnapshots = sockets.map((socket) => nextPartySnapshot(socket, (current) =>
+      field(current, "phase") === "voting" && typeof field(field(current, "round"), "voteDeadlineAt") === "number",
+    ));
     for (const [index, cookie] of cookies.slice(1).entries()) {
       const vote = await postAction(cookie, "voting", roundId, {
         type: "vote",
@@ -753,9 +756,26 @@ test("the automatic question reveal is exact, stale actions return a safe snapsh
       });
       expect(vote.response.status).toBe(200);
     }
-    now += 5_000;
-    const results = await jsonRequest(app, `/api/parties/${code}`, { cookie: host.cookie });
-    expect(field(snapshot(results), "phase")).toBe("results");
+    const locked = await Promise.all(lockingSnapshots);
+    const voteDeadlineAt = now + 5_000;
+    for (const current of locked) {
+      expect(field(current, "round")).toMatchObject({ voteDeadlineAt, voteTimeRemainingMs: 5_000 });
+    }
+
+    now = voteDeadlineAt - 1;
+    const beforeLock = snapshot(await jsonRequest(app, `/api/parties/${code}`, { cookie: host.cookie }));
+    expect(field(beforeLock, "phase")).toBe("voting");
+    expect(field(beforeLock, "round")).toMatchObject({ voteTimeRemainingMs: 1 });
+    expect(field(beforeLock, "round")).not.toHaveProperty("roundPoints");
+
+    const resultSnapshots = sockets.map((socket) => nextPartySnapshot(socket, (current) => field(current, "phase") === "results"));
+    now = voteDeadlineAt;
+    const results = await Promise.all(resultSnapshots);
+    for (const [index, current] of results.entries()) {
+      expect(field(current, "selfId")).toBe(playerIds[index]);
+      expect(field(current, "round")).toMatchObject({ id: roundId, voteDeadlineAt: null, impostorId: playerIds[0] });
+      expect(Object.keys(record(field(field(current, "round"), "votes")))).toHaveLength(2);
+    }
     const nextVote = await postAction(guests[1]!.cookie, "results", roundId, { type: "next_round" });
     expect(nextVote.response.status).toBe(200);
     const votedRound = record(field(snapshot(nextVote), "round"));
