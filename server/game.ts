@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { QuestionPair } from "../shared/protocol";
+import { MAX_PLAYERS, MIN_PLAYERS, type QuestionPair } from "../shared/protocol";
 import { projectParty } from "./view";
 import { PartyError, type DeferredActionRequest, type PartyActionContext } from "./party";
 import type { PartyState, RoundState } from "./model";
@@ -103,11 +103,11 @@ function choosePairForNormalGroup(
 
 function startRound(state: PartyState, context: PartyActionContext, mode: "start" | "next" | "reroll" = "start"): void {
   if (
-    state.players.length < 3
-    || state.players.length > 6
-    || (mode !== "reroll" && state.players.some((player) => !context.connectedIds.has(player.id)))
+    state.players.length < MIN_PLAYERS
+    || state.players.length > MAX_PLAYERS
+    || (mode === "start" && state.players.some((player) => !context.connectedIds.has(player.id)))
   ) {
-    throw new PartyError("NOT_READY", 409, "At least three players must be connected to start a round.");
+    throw new PartyError("NOT_READY", 409, "A round requires 3 to 6 players; everyone must be connected to start from the lobby.");
   }
 
   const availableQuestions = eligibleQuestions(state);
@@ -115,6 +115,18 @@ function startRound(state: PartyState, context: PartyActionContext, mode: "start
     throw new PartyError("NO_QUESTIONS", 409, "Add a custom question pair or choose a source with available questions.");
   }
 
+  const friendlyPairIds = state.settings.spicyMode
+    ? new Set(
+        getBuiltinQuestionPairs(
+          false,
+          state.settings.language ?? "en",
+          state.settings.enabledTopics,
+        ).map((pair) => pair.id),
+      )
+    : null;
+  const customPairIds = state.settings.spicyMode && state.settings.questionSource !== "builtin"
+    ? new Set(state.customQuestions.map((pair) => pair.id))
+    : null;
   const usedQuestionIds = new Set(state.usedQuestionIds);
   const usedNormalQuestions = new Set(state.usedNormalQuestions ?? []);
   const freshNormalQuestions = availableQuestions.filter((pair) => !usedNormalQuestions.has(pair.normalQuestion));
@@ -123,14 +135,28 @@ function startRound(state: PartyState, context: PartyActionContext, mode: "start
   const unusedPairsInPool = normalPool.filter((pair) => !usedQuestionIds.has(pair.id));
   const isResettingBag = isResettingNormals || unusedPairsInPool.length === 0;
   const selectionPool = unusedPairsInPool.length > 0 ? unusedPairsInPool : normalPool;
+  let candidatePool = selectionPool;
+  if (friendlyPairIds) {
+    const friendlyPairs: QuestionPair[] = [];
+    const spicyPairs: QuestionPair[] = [];
+    for (const pair of selectionPool) {
+      if (friendlyPairIds.has(pair.id) || customPairIds?.has(pair.id)) friendlyPairs.push(pair);
+      else spicyPairs.push(pair);
+    }
+    if (friendlyPairs.length > 0 && spicyPairs.length > 0) {
+      candidatePool = randomIndex(context, 2) === 0 ? friendlyPairs : spicyPairs;
+    } else {
+      candidatePool = friendlyPairs.length > 0 ? friendlyPairs : spicyPairs;
+    }
+  }
   const lastPairId = state.usedQuestionIds.at(-1);
   const lastPool = lastPairId ? questionPairPool(lastPairId) : undefined;
   const diversePool = lastPool
-    ? selectionPool.filter((pair) => questionPairPool(pair.id) !== lastPool)
+    ? candidatePool.filter((pair) => questionPairPool(pair.id) !== lastPool)
     : [];
-  const candidatePool = diversePool.length > 0 ? diversePool : selectionPool;
+  const poolCandidates = diversePool.length > 0 ? diversePool : candidatePool;
   const groupsByNormal = new Map<string, QuestionPair[]>();
-  for (const pair of candidatePool) {
+  for (const pair of poolCandidates) {
     const existing = groupsByNormal.get(pair.normalQuestion);
     if (existing) existing.push(pair);
     else groupsByNormal.set(pair.normalQuestion, [pair]);
@@ -157,21 +183,11 @@ function startRound(state: PartyState, context: PartyActionContext, mode: "start
     for (const player of state.players) player.score = 0;
   }
 
-  const friendlyPairIds = state.settings.spicyMode
-    ? new Set(
-        getBuiltinQuestionPairs(
-          false,
-          state.settings.language ?? "en",
-          state.settings.enabledTopics,
-        ).map((pair) => pair.id),
-      )
-    : null;
   const isSpicy =
-    Boolean(state.settings.spicyMode) &&
-    state.settings.questionSource !== "custom" &&
-    !state.customQuestions.some((custom) => custom.id === selectedPair.id) &&
-    friendlyPairIds !== null &&
-    !friendlyPairIds.has(selectedPair.id);
+    friendlyPairIds !== null
+    && state.settings.questionSource !== "custom"
+    && !(customPairIds?.has(selectedPair.id) ?? false)
+    && !friendlyPairIds.has(selectedPair.id);
 
   const answerTimeSeconds = state.settings.answerTimeSeconds ?? 60;
   const answerDeadlineAt = answerTimeSeconds > 0 ? context.now + answerTimeSeconds * 1000 : null;
@@ -411,6 +427,9 @@ export function applyGameAction(
       if ((round.matchRound ?? 1) >= (state.settings.roundCount ?? 5)) {
         throw forbidden("All rounds in this match are complete. Return to the lobby to play again.");
       }
+      if (!context.connectedIds.has(actorId)) {
+        throw new PartyError("NOT_READY", 409, "Reconnect before voting to start the next round.");
+      }
 
       const voterIds = round.nextRoundVoterIds ?? [];
       if (voterIds.includes(actorId)) {
@@ -419,7 +438,8 @@ export function applyGameAction(
       }
 
       const nextVoterIds = [...voterIds, actorId];
-      if (state.players.every((player) => nextVoterIds.includes(player.id))) {
+      const threshold = Math.floor(state.players.length / 2) + 1;
+      if (nextVoterIds.length >= threshold) {
         startRound(state, context, "next");
         return;
       }

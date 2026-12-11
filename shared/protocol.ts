@@ -1,6 +1,8 @@
 import { z } from "zod";
 
 export const APP_VERSION = "1.4.1";
+export const MIN_PLAYERS = 3;
+export const MAX_PLAYERS = 6;
 
 export const PhaseSchema = z.enum(["lobby", "answering", "answers", "question", "voting", "results"]);
 export type Phase = z.infer<typeof PhaseSchema>;

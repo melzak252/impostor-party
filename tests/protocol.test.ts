@@ -1,5 +1,10 @@
 import { expect, test } from "bun:test";
-import { ActionRequestSchema, PartyActionSchema, PartySettingsSchema } from "../shared/protocol";
+import { ActionRequestSchema, MAX_PLAYERS, MIN_PLAYERS, PartyActionSchema, PartySettingsSchema } from "../shared/protocol";
+
+test("shared live player limits match the playable room size", () => {
+  expect(MIN_PLAYERS).toBe(3);
+  expect(MAX_PLAYERS).toBe(6);
+});
 
 test("action requests reject unknown actions, enums, and extra object keys", () => {
   expect(ActionRequestSchema.safeParse({ expectedPhase: "lobby", roundId: null, action: { type: "made_up" } }).success).toBe(false);

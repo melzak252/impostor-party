@@ -1,7 +1,7 @@
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type FormEvent } from "react";
-import { COLOR_PALETTE, type PartySnapshot } from "../shared/protocol";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type FormEvent } from "react";
+import { COLOR_PALETTE, MAX_PLAYERS, MIN_PLAYERS, type PartySnapshot } from "../shared/protocol";
 import { sendAction, type PartyAction } from "./api";
-import { getStrings, useLanguage } from "./i18n";
+import { getStrings, useLanguage, type TranslationStrings } from "./i18n";
 import type { UsePartyResult } from "./useParty";
 import { PlayerFace } from "./PlayerFace";
 import {
@@ -260,6 +260,48 @@ function SpicyFlames() {
   );
 }
 
+function CopyableQuestion({
+  question,
+  labels,
+  as: Text = "h2",
+  className,
+}: {
+  question: string;
+  labels: TranslationStrings["round"];
+  as?: "h2" | "p";
+  className?: string;
+}) {
+  const promptId = useId();
+  const [copyStatus, setCopyStatus] = useState<"copied" | "failed" | null>(null);
+
+  const copy = async () => {
+    setCopyStatus(null);
+    try {
+      const clipboard = navigator.clipboard;
+      if (!clipboard?.writeText) {
+        setCopyStatus("failed");
+        return;
+      }
+      await clipboard.writeText(question);
+      setCopyStatus("copied");
+    } catch {
+      setCopyStatus("failed");
+    }
+  };
+
+  return (
+    <div className="copyable-question">
+      <Text id={promptId} className={className}>{question}</Text>
+      <button className="quiet-button" type="button" aria-describedby={promptId} onClick={() => void copy()}>
+        {labels.copyQuestion}
+      </button>
+      <span className="question-copy-status" role="status">
+        {copyStatus === "copied" ? labels.questionCopied : copyStatus === "failed" ? labels.questionCopyFailed : ""}
+      </span>
+    </div>
+  );
+}
+
 function QuestionCard({
   round,
   revealed,
@@ -288,7 +330,14 @@ function QuestionCard({
           )}
         </div>
         <div className="round-question-face round-question-front" aria-hidden={!revealed}>
-          <h2 className="round-question-text">{round.normalQuestion}</h2>
+          {revealed && round.normalQuestion && (
+            <CopyableQuestion
+              key={`${round.id}:${round.normalQuestion}`}
+              question={round.normalQuestion}
+              labels={t.round}
+              className="round-question-text"
+            />
+          )}
         </div>
       </div>
     </section>
@@ -693,6 +742,12 @@ export function Round({
       : snapshot.phase === "results"
         ? t.round.titleResults
         : t.round.titleDefault;
+  const showNextRound = snapshot.phase === "results" && round.matchRound < round.totalRounds;
+  const nextRoundCapacityReason = snapshot.players.length > MAX_PLAYERS
+    ? t.lobby.tooManyPlayers(MAX_PLAYERS)
+    : snapshot.players.length < MIN_PLAYERS
+      ? t.lobby.tooFewPlayers(MIN_PLAYERS)
+      : null;
 
   return (
     <div className={`round-stage round-stage-${snapshot.phase}${sharingInPerson ? " round-stage-same-room-answers" : ""}`}>
@@ -703,10 +758,35 @@ export function Round({
           </p>
           <h2>{phaseName}</h2>
         </div>
-        <span className={`count-badge${answerTimeUrgent || voteSeconds !== null ? " is-urgent" : ""}`} aria-live="polite">
-          {progressLabel}
-        </span>
+        {snapshot.phase !== "results" && (
+          <span className={`count-badge${answerTimeUrgent || voteSeconds !== null ? " is-urgent" : ""}`} aria-live="polite">
+            {progressLabel}
+          </span>
+        )}
       </section>
+
+      {showNextRound && (
+        <div className="next-round-control">
+          <button
+            className="primary next-round-button"
+            type="button"
+            aria-labelledby="next-round-label"
+            aria-pressed={round.myNextRoundVote}
+            aria-describedby={nextRoundCapacityReason ? "next-round-progress next-round-capacity-reason" : "next-round-progress"}
+            disabled={!connected || busy || Boolean(nextRoundCapacityReason)}
+            onClick={() => void act({ type: "next_round" })}
+          >
+            <span id="next-round-label">{t.round.nextRoundVote}</span>
+            <span className="next-round-progress" id="next-round-progress">
+              {round.myNextRoundVote && <span aria-hidden="true">✓ </span>}
+              {t.round.nextRoundProgress(round.nextRoundVotes, round.nextRoundThreshold)}
+            </span>
+          </button>
+          {nextRoundCapacityReason && (
+            <p className="next-round-capacity" id="next-round-capacity-reason">{nextRoundCapacityReason}</p>
+          )}
+        </div>
+      )}
 
       {snapshot.phase === "answering" && (
         <ul className="round-progress-strip" aria-label={t.round.answerProgressAria}>
@@ -771,7 +851,13 @@ export function Round({
                   <span className="spicy-question-tag">{t.round.spicyQuestionBadge}</span>
                 </>
               )}
-              <h2>{round.privateQuestion}</h2>
+              {questionDrawnRoundId === round.id && round.privateQuestion && (
+                <CopyableQuestion
+                  key={`${round.id}:${round.privateQuestion}`}
+                  question={round.privateQuestion}
+                  labels={t.round}
+                />
+              )}
             </div>
           </div>
           <form className={`answer-form${answerTimeUrgent && !isReady ? " is-urgent" : ""}`} onSubmit={submitAnswer}>
@@ -860,11 +946,21 @@ export function Round({
               <section className="card round-question-card round-questions-box" aria-label={t.round.sharedQuestionAria}>
                 <div className="round-question-part">
                   <p className="eyebrow">{t.round.theRealQuestion}</p>
-                  <h2>{round.normalQuestion}</h2>
+                  {round.normalQuestion && (
+                    <CopyableQuestion key={`${round.id}:${round.normalQuestion}`} question={round.normalQuestion} labels={t.round} />
+                  )}
                 </div>
                 <div className="round-impostor-reveal-part is-revealing" aria-label={t.round.impostorsQuestionAria}>
                   <p className="eyebrow">{t.round.impostorsQuestion}</p>
-                  <p className="round-impostor-question-text">{round.impostorQuestion}</p>
+                  {round.impostorQuestion && (
+                    <CopyableQuestion
+                      key={`${round.id}:${round.impostorQuestion}`}
+                      question={round.impostorQuestion}
+                      labels={t.round}
+                      as="p"
+                      className="round-impostor-question-text"
+                    />
+                  )}
                 </div>
               </section>
             ) : (
@@ -1001,25 +1097,6 @@ export function Round({
             onClick={toggleReady}
           >
             {isReady ? t.round.notReady : readinessLabel}
-          </button>
-        )}
-        {snapshot.phase === "results" && round.matchRound < round.totalRounds && (
-          <button
-            className={round.myNextRoundVote ? "primary" : "secondary"}
-            type="button"
-            aria-pressed={round.myNextRoundVote}
-            disabled={
-              !connected ||
-              busy ||
-              snapshot.players.length < 3 ||
-              snapshot.players.length > 8 ||
-              snapshot.players.some((player) => !player.connected)
-            }
-            onClick={() => void act({ type: "next_round" })}
-          >
-            {round.myNextRoundVote
-              ? t.round.nextRoundVoted(round.nextRoundVotes, round.nextRoundThreshold)
-              : t.round.nextRoundVote(round.nextRoundVotes, round.nextRoundThreshold)}
           </button>
         )}
         {snapshot.phase === "results" && snapshot.selfId === snapshot.hostId && (

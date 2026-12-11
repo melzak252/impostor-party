@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import type { PartyAction, PartySnapshot } from "./api";
 import { ApiError, asApiError, createSession, getParty, isPartySnapshot, normalizePartyCode, sendAction } from "./api";
 
@@ -25,6 +25,15 @@ interface SocketEvent {
   snapshot: PartySnapshot;
 }
 
+interface PartyGeneration {
+  code: string;
+  retryNumber: number;
+  snapshot: PartySnapshot | null;
+  connected: boolean;
+  busy: boolean;
+  terminal: boolean;
+}
+
 const retryDelays = [500, 1_000, 2_000, 4_000, 5_000];
 
 function isSocketEvent(value: unknown): value is SocketEvent | { type: "removed"; reason: RemovedReason } {
@@ -45,75 +54,108 @@ export function useParty(rawCode: string): UsePartyResult {
   const [error, setError] = useState<ApiError | null>(null);
   const [removedReason, setRemovedReason] = useState<RemovedReason | null>(null);
   const [retryNumber, setRetryNumber] = useState(0);
-  const snapshotRef = useRef<PartySnapshot | null>(null);
-  const versionRef = useRef(-1);
-  const busyRef = useRef(false);
+  const generationRef = useRef<PartyGeneration | null>(null);
 
-  const applySnapshot = useCallback((next: PartySnapshot) => {
-    if (next.version < versionRef.current) return;
-    versionRef.current = next.version;
-    snapshotRef.current = next;
+  const applySnapshot = useCallback((generation: PartyGeneration, next: PartySnapshot) => {
+    if (generation.snapshot && next.version < generation.snapshot.version) return;
+    generation.snapshot = next;
     setSnapshot(next);
   }, []);
 
-  useEffect(() => {
-    if (!normalizedCode) {
-      setStatus("invalid-code");
-      setSnapshot(null);
-      setCurrentPartyCode(null);
-      return;
-    }
+  useLayoutEffect(() => {
+    setStatus(normalizedCode ? "loading" : "invalid-code");
+    setSnapshot(null);
+    setCurrentPartyCode(null);
+    setConnected(false);
+    setBusy(false);
+    setError(null);
+    setRemovedReason(null);
+    if (!normalizedCode) return;
 
-    let cancelled = false;
-    let terminalRemoval = false;
+    const generation: PartyGeneration = {
+      code: normalizedCode,
+      retryNumber,
+      snapshot: null,
+      connected: false,
+      busy: false,
+      terminal: false,
+    };
+    generationRef.current = generation;
+    const isActive = () => generationRef.current === generation && !generation.terminal;
+    const requestController = new AbortController();
+    const { signal } = requestController;
     let socket: WebSocket | null = null;
     let reconnectTimer: number | undefined;
     let attempts = 0;
 
-    setStatus("loading");
-    setSnapshot(null);
-    snapshotRef.current = null;
-    versionRef.current = -1;
-    setCurrentPartyCode(null);
-    setConnected(false);
-    setBusy(false);
-    busyRef.current = false;
-    setError(null);
-    setRemovedReason(null);
-
-    let connectSocket = () => {};
+    const updateConnection = (value: boolean) => {
+      generation.connected = value;
+      setConnected(value);
+    };
+    const remove = (reason: RemovedReason) => {
+      generation.terminal = true;
+      updateConnection(false);
+      setCurrentPartyCode(null);
+      setError(null);
+      setRemovedReason(reason);
+    };
     const scheduleReconnect = () => {
-      if (cancelled || terminalRemoval) return;
-      setConnected(false);
+      if (!isActive()) return;
       const delay = retryDelays[Math.min(attempts, retryDelays.length - 1)];
       attempts += 1;
       reconnectTimer = window.setTimeout(connectSocket, delay);
     };
 
-    connectSocket = () => {
-      if (cancelled || terminalRemoval) return;
-      setConnected(false);
+    // The browser does not expose a failed WebSocket handshake's HTTP status.
+    // Read membership first; only resume/create the session when it needs reconciliation.
+    const reconcile = async () => {
+      try {
+        await getParty(normalizedCode, signal);
+      } catch (cause) {
+        if (!isActive()) return;
+        const apiError = asApiError(cause);
+        if (apiError.code === "KICKED") {
+          remove("kicked");
+          return;
+        }
+        if (["NOT_MEMBER", "PARTY_NOT_FOUND", "SESSION_REQUIRED"].includes(apiError.code)) {
+          try {
+            const session = await createSession(signal);
+            if (!isActive()) return;
+            const memberCode = normalizePartyCode(session.currentPartyCode ?? "");
+            if (memberCode !== normalizedCode) {
+              generation.terminal = true;
+              generation.snapshot = null;
+              setSnapshot(null);
+              setCurrentPartyCode(memberCode);
+              setError(apiError.code === "PARTY_NOT_FOUND" && !memberCode ? apiError : null);
+              setStatus(memberCode ? "different-party" : apiError.code === "PARTY_NOT_FOUND" ? "error" : "not-member");
+              return;
+            }
+          } catch {
+            // Session verification can also fail while the connection is unavailable.
+          }
+        }
+      }
+      scheduleReconnect();
+    };
+
+    function connectSocket() {
+      reconnectTimer = undefined;
+      if (!isActive()) return;
       const wsProtocol = window.location.protocol === "https:" ? "wss:" : "ws:";
-      const socketUrl = `${wsProtocol}//${window.location.host}/ws?code=${encodeURIComponent(normalizedCode)}`;
+      const socketUrl = `${wsProtocol}//${window.location.host}/ws?code=${encodeURIComponent(generation.code)}`;
       let activeSocket: WebSocket;
       try {
         activeSocket = new WebSocket(socketUrl);
       } catch {
-        scheduleReconnect();
+        void reconcile();
         return;
       }
       socket = activeSocket;
-
-      activeSocket.onopen = () => {
-        if (cancelled || terminalRemoval) {
-          activeSocket.close();
-          return;
-        }
-        attempts = 0;
-        setConnected(true);
-      };
+      let receivedSnapshot = false;
       activeSocket.onmessage = (message) => {
-        if (cancelled || terminalRemoval) return;
+        if (!isActive() || socket !== activeSocket) return;
         let parsed: unknown;
         try {
           parsed = JSON.parse(String(message.data));
@@ -122,50 +164,61 @@ export function useParty(rawCode: string): UsePartyResult {
         }
         if (!isSocketEvent(parsed)) return;
         if (parsed.type === "snapshot") {
-          applySnapshot(parsed.snapshot);
+          applySnapshot(generation, parsed.snapshot);
+          if (!receivedSnapshot) {
+            receivedSnapshot = true;
+            attempts = 0;
+            updateConnection(true);
+          }
           return;
         }
-        terminalRemoval = true;
-        setRemovedReason(parsed.reason);
-        setConnected(false);
+        remove(parsed.reason);
         activeSocket.close();
       };
-      activeSocket.onerror = () => activeSocket.close();
       activeSocket.onclose = () => {
         if (socket !== activeSocket) return;
         socket = null;
-        if (cancelled || terminalRemoval) return;
-        scheduleReconnect();
+        if (!isActive()) return;
+        updateConnection(false);
+        if (receivedSnapshot) scheduleReconnect();
+        else void reconcile();
       };
-    };
+    }
 
     const bootstrap = async () => {
+      if (!isActive()) return;
       try {
-        const session = await createSession();
-        if (cancelled) return;
-        const memberCode = session.currentPartyCode ? normalizePartyCode(session.currentPartyCode) : null;
+        const session = await createSession(signal);
+        if (!isActive()) return;
+        const memberCode = normalizePartyCode(session.currentPartyCode ?? "");
         setCurrentPartyCode(memberCode);
         if (memberCode && memberCode !== normalizedCode) {
           setStatus("different-party");
           return;
         }
-        const initial = await getParty(normalizedCode);
-        if (cancelled) return;
-        applySnapshot(initial);
+        const initial = await getParty(normalizedCode, signal);
+        if (!isActive()) return;
+        applySnapshot(generation, initial);
         setStatus("ready");
         connectSocket();
       } catch (cause) {
-        if (cancelled) return;
+        if (!isActive()) return;
         const apiError = asApiError(cause);
-        if (apiError.snapshot) applySnapshot(apiError.snapshot);
+        if (apiError.code === "KICKED") {
+          remove("kicked");
+          setStatus("not-member");
+          return;
+        }
+        if (apiError.code === "NOT_MEMBER" || apiError.code === "PARTY_NOT_FOUND") setCurrentPartyCode(null);
         setError(apiError);
         setStatus(apiError.code === "NOT_MEMBER" ? "not-member" : "error");
       }
     };
 
-    void bootstrap();
+    queueMicrotask(() => void bootstrap());
     return () => {
-      cancelled = true;
+      if (generationRef.current === generation) generationRef.current = null;
+      requestController.abort();
       if (reconnectTimer !== undefined) window.clearTimeout(reconnectTimer);
       const activeSocket = socket;
       socket = null;
@@ -174,27 +227,37 @@ export function useParty(rawCode: string): UsePartyResult {
   }, [applySnapshot, normalizedCode, retryNumber]);
 
   const act = useCallback(async (action: PartyAction): Promise<PartyActionResult> => {
-    const current = snapshotRef.current;
-    if (!connected || !current || busyRef.current || removedReason) return null;
-    busyRef.current = true;
+    const generation = generationRef.current;
+    if (!generation || generation.code !== normalizedCode || generation.retryNumber !== retryNumber) return null;
+    const current = generation.snapshot;
+    if (!generation.connected || !current || generation.busy) return null;
+    generation.busy = true;
+    setBusy(true);
     setError(null);
     try {
-      const response = await sendAction(code, action, current.phase, current.round?.id ?? null);
+      const response = await sendAction(generation.code, action, current.phase, current.round?.id ?? null);
+      if (generationRef.current !== generation) return null;
       if ("left" in response) return response;
-      applySnapshot(response.snapshot);
+      if (generation.terminal) return null;
+      applySnapshot(generation, response.snapshot);
       return response.snapshot;
     } catch (cause) {
+      if (generationRef.current !== generation || generation.terminal) return null;
       const apiError = asApiError(cause);
-      if (apiError.snapshot) applySnapshot(apiError.snapshot);
+      if (apiError.snapshot) applySnapshot(generation, apiError.snapshot);
       if (apiError.code !== "STALE_ACTION") setError(apiError);
       return null;
     } finally {
-      busyRef.current = false;
+      if (generationRef.current === generation) {
+        generation.busy = false;
+        setBusy(false);
+      }
     }
-  }, [applySnapshot, code, connected, removedReason]);
+  }, [applySnapshot, normalizedCode, retryNumber]);
 
   const retry = useCallback(() => {
     if (removedReason) return;
+    generationRef.current = null;
     setRetryNumber((number) => number + 1);
   }, [removedReason]);
 

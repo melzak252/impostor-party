@@ -55,7 +55,7 @@ export function projectParty(state: PartyState, viewerId: string, connectedIds: 
     rerollThreshold: Math.floor(round.participants.length / 2) + 1,
     myRerollVote: Boolean(round.rerollVoterIds?.includes(viewer.id)),
     nextRoundVotes: round.nextRoundVoterIds?.length ?? 0,
-    nextRoundThreshold: state.players.length,
+    nextRoundThreshold: Math.floor(state.players.length / 2) + 1,
     myNextRoundVote: Boolean(round.nextRoundVoterIds?.includes(viewer.id)),
   };
 

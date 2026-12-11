@@ -1,13 +1,13 @@
 # Impostor Party
 
-A real-time party game for 3–6 players. Everyone answers a private prompt; one player receives a different prompt. Compare answers, discuss, vote, and reveal the results. There is no scoring or elimination.
+A real-time party game for 3–6 players. Everyone answers a private prompt; one player receives a different prompt. Compare answers, discuss, vote, and reveal results. Scores reward crew members who catch the impostor and the impostor for fooled crewmates; no one is eliminated.
 
 The bright card-table interface keeps player identities and answers front and center, with sequential answer reveals. It adapts to mobile and respects reduced-motion preferences.
 
 - **Online** (default): Compare answers on your screen before voting.
 - **Same Room**: The host selects this mode in the lobby and plays too. Everyone joins from their own device using the usual invite link or room code. After submitting, tap **Show my answer** to share it in person, then tap **Ready to vote** when you're done talking. The game waits for everyone before showing the real question and opening the vote. Other players' answers stay off your screen until the results recap.
 
-In either mode, more than half the players must vote to reroll a question. After results, everyone must vote to start the next round. Tap either vote button again to take back your vote before the group reaches the required count. The host can still return the room to the lobby from results.
+In either mode, a strict majority of current members must vote to reroll a question. After results, a strict majority must vote to start the next round. Tap a vote button again to take back your vote before the threshold. Temporary disconnections preserve next-round consent and do not block a connected majority; an actual departure clears it. Starting a round from the lobby requires every current member to be connected. The host can still return the room to the lobby from results.
 
 ## Run locally
 
@@ -41,13 +41,13 @@ Choose **Suggest a question** on Home or Questions, or open `/suggest` directly.
 
 ## Adding built-in questions
 
-Give each short, standalone question a stable ID, a topic pool, and a required `matchGroup` that describes plausible shared answers. Match groups are based on what players could reasonably answer in common, not on exact wording or units. Use `screen_star` for actors and celebrity prompts that can accept an actor as an answer; keep broad celebrity-name prompts in `celebrity_name`.
+Give each short, standalone question a stable ID, a topic pool, and a required `matchGroup` that describes plausible shared answers. Match groups are based on what players could reasonably answer in common, not exact wording; numeric prompts should use compatible answer types and ranges. Use `screen_star` for actors and celebrity prompts that can accept an actor as an answer; keep broad celebrity-name prompts in `celebrity_name`.
 
-The game pairs questions with the same match group across pools. For numeric prompts, use `number_low` (~0–10), `number_mid_low` (~10–30), `number_mid_high` (~30–100), or `number_high` (~140–210) according to plausible answer ranges, not units. Treat these as editorial guides, not caps. Numeric answers remain free text, so authored numeric prompts should invite bare-number responses. Localized questions go in the same pools as shared questions: a French room, for example, draws from French originals and shared English prompts, which the game translates.
+The game pairs questions with the same match group across pools. For numeric prompts, use the existing `num_micro`, `num_teens`, `num_100_250`, `num_minutes`, `num_percentage`, `num_scale_10`, or `num_year` groups according to plausible answers; these are matching categories, not answer caps. Numeric answers remain free text, so authored numeric prompts should invite bare-number responses. Localized questions go in the same pools as shared questions: a French room, for example, draws from French originals and shared English prompts, which the game translates.
 
-Use `angle` for the prompt's intent (`pos`, `neg`, or `weird`). After a built-in normal prompt is chosen, if it has eligible partners of both kinds, the game chooses a same-angle partner one-third of the time and a different-angle partner two-thirds of the time (both other angles combined). If only one kind is available, the game uses that kind.
+Use `angle` for the prompt's intent (`pos`, `neg`, `neutral`, `weird`, or `random`). After a built-in normal prompt is chosen, if it has eligible partners of both angle classes, the game chooses a same-angle partner one-quarter of the time and a different-angle partner three-quarters of the time. If only one kind is available, the game uses that kind. With Spicy on, eligible Spicy and non-Spicy pairs each have a 50% chance, independent of how many pairs each class contains; if only one class is available, the game uses it. Friendly excludes Spicy cards, and custom pairs remain unflagged and play as entered. Normal prompt text is not repeated until eligible alternatives are exhausted; question-pair IDs cycle through an unused-pair bag.
 
-Intentionally similar premises are meant to face each other: keep prompts with plausible shared answers in the same `matchGroup`, because small differences matter. Only exact duplicate wording after trimming and lowercasing is blocked automatically. Every question needs at least two distinct written alternatives in each topic, mode, and language where it can appear; `bun test ./tests/game.test.ts` measures this against the generated pairs for the full built-in catalog.
+The matcher blocks exact duplicate wording after trimming and lowercasing, plus pairs with the same non-empty `premise` tag. Use `matchGroup` for prompts with plausible shared answers and the same `premise` tag for alternate phrasings of one underlying idea you do not want paired. Every question needs at least two distinct written alternatives in each topic, mode, and language where it can appear; `bun test ./tests/game.test.ts` measures this against the generated pairs for the full built-in catalog.
 
 Approved community suggestions appear in the question browser. They enter built-in rounds only after they are added to the authored catalog with a match group. Host-written pairs still play as entered.
 

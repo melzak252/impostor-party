@@ -1,10 +1,10 @@
 import { expect, test } from "bun:test";
-import { GameLanguageSchema, QUESTION_TOPIC_LIST, type ColorId } from "../shared/protocol";
+import { GameLanguageSchema, MAX_PLAYERS, MIN_PLAYERS, QUESTION_TOPIC_LIST, type ColorId } from "../shared/protocol";
 import { projectParty } from "../server/view";
 import { PartyError, type DeferredActionRequest, type PartyActionContext } from "../server/party";
 import type { PartyState, PlayerState } from "../server/model";
 import { advanceGameDeadline, applyGameAction } from "../server/game";
-import { getBuiltinQuestionPairs, getQuestionCatalog } from "../server/questions";
+import { getBuiltinQuestionPairs, getQuestionCatalog, questionPairPool } from "../server/questions";
 import { buildQuestionPairs, questionPairSameAngle, type QuestionPoolItem } from "../server/questionMatching";
 
 const PLAYER_IDS = [
@@ -254,6 +254,135 @@ test("builtin angle class choice is weighted independently of a skewed option co
   expect(startWithAngleDraw(1)).toBe(false);
 });
 
+test("Spicy pairs receive an even class choice despite a skewed eligible deck", () => {
+  const friendly = getBuiltinQuestionPairs(false, "en", ["animals"]);
+  const allSpicyMode = getBuiltinQuestionPairs(true, "en", ["animals"]);
+  const friendlyIds = new Set(friendly.map((pair) => pair.id));
+  const spicy = allSpicyMode.filter((pair) => !friendlyIds.has(pair.id));
+  expect(friendly.length).toBeGreaterThan(spicy.length);
+
+  for (const classDraw of [0, 1]) {
+    const state = makeParty({
+      settings: {
+        visibility: "private",
+        questionRevealMode: "ready",
+        questionSource: "builtin",
+        spicyMode: true,
+        enabledTopics: ["animals"],
+      },
+    });
+    startRound(state, makeContext([classDraw, 0, 0, 0]));
+    expect(state.round?.isSpicy).toBe(classDraw === 1);
+  }
+});
+
+test("Spicy class selection precedes pool rotation and preserves diversity inside that class", () => {
+  const allSpicyMode = getBuiltinQuestionPairs(true, "en");
+  const friendly = getBuiltinQuestionPairs(false, "en");
+  const friendlyIds = new Set(friendly.map((pair) => pair.id));
+  const spicy = allSpicyMode.filter((pair) => !friendlyIds.has(pair.id));
+  const previous = spicy.find((pair) => questionPairPool(pair.id) === "animals")!;
+  const previousPool = questionPairPool(previous.id)!;
+  const samePoolSpicy = spicy.find((pair) =>
+    questionPairPool(pair.id) === previousPool && pair.normalQuestion !== previous.normalQuestion,
+  )!;
+  const otherPoolSpicy = spicy.find((pair) =>
+    questionPairPool(pair.id) !== previousPool
+    && pair.normalQuestion !== previous.normalQuestion
+    && pair.normalQuestion !== samePoolSpicy.normalQuestion,
+  )!;
+  const otherPoolFriendly = friendly.find((pair) =>
+    questionPairPool(pair.id) !== previousPool
+    && pair.normalQuestion !== previous.normalQuestion
+    && pair.normalQuestion !== samePoolSpicy.normalQuestion
+    && pair.normalQuestion !== otherPoolSpicy.normalQuestion,
+  )!;
+  const startWithPairs = (pairs: readonly { id: string }[]) => {
+    const included = new Set(pairs.map((pair) => pair.id));
+    const state = makeParty({
+      settings: { visibility: "private", questionRevealMode: "ready", questionSource: "builtin", spicyMode: true },
+      usedQuestionIds: [
+        ...allSpicyMode.filter((pair) => !included.has(pair.id)).map((pair) => pair.id),
+        previous.id,
+      ],
+      usedNormalQuestions: [previous.normalQuestion],
+    });
+    const context = {
+      ...makeContext(),
+      randomInt(maxExclusive: number) {
+        return maxExclusive === 2 ? 1 : 0;
+      },
+    };
+    startRound(state, context);
+    return state;
+  };
+
+  const classPriority = startWithPairs([samePoolSpicy, otherPoolFriendly]);
+  expect(classPriority.round?.isSpicy).toBe(true);
+  expect(questionPairPool(classPriority.usedQuestionIds.at(-1)!)).toBe(previousPool);
+
+  const poolDiversity = startWithPairs([samePoolSpicy, otherPoolSpicy, otherPoolFriendly]);
+  expect(poolDiversity.round?.isSpicy).toBe(true);
+  expect(questionPairPool(poolDiversity.usedQuestionIds.at(-1)!)).not.toBe(previousPool);
+});
+
+test("Spicy selection uses the only available class and keeps custom pairs unflagged", () => {
+  const friendlyMoviePairs = getBuiltinQuestionPairs(false, "en", ["movies_tv"]);
+  const noSpicyClass = makeParty({
+    settings: {
+      visibility: "private",
+      questionRevealMode: "ready",
+      questionSource: "builtin",
+      spicyMode: true,
+      enabledTopics: ["movies_tv"],
+    },
+  });
+  startRound(noSpicyClass, makeContext([0, 0, 0]));
+  expect(noSpicyClass.round?.isSpicy).toBe(false);
+
+  const custom = { id: "custom:mixed", normalQuestion: "A custom normal prompt?", impostorQuestion: "A custom odd prompt?" };
+  const mixedCustomOnly = makeParty({
+    settings: {
+      visibility: "private",
+      questionRevealMode: "ready",
+      questionSource: "mixed",
+      spicyMode: true,
+      enabledTopics: ["movies_tv"],
+    },
+    customQuestions: [custom],
+    usedNormalQuestions: [...new Set(friendlyMoviePairs.map((pair) => pair.normalQuestion))],
+  });
+  startRound(mixedCustomOnly, makeContext([0, 0]));
+  expect(mixedCustomOnly.round).toMatchObject({
+    normalQuestion: custom.normalQuestion,
+    impostorQuestion: custom.impostorQuestion,
+    isSpicy: false,
+  });
+});
+
+test("Spicy-only normal prompts remain available after all Friendly normals are exhausted", () => {
+  const friendly = getBuiltinQuestionPairs(false, "en", ["animals"]);
+  const friendlyIds = new Set(friendly.map((pair) => pair.id));
+  const friendlyNormals = new Set(friendly.map((pair) => pair.normalQuestion));
+  const spicyOnlyNormals = getBuiltinQuestionPairs(true, "en", ["animals"])
+    .filter((pair) => !friendlyIds.has(pair.id) && !friendlyNormals.has(pair.normalQuestion));
+  expect(spicyOnlyNormals.length).toBeGreaterThan(0);
+
+  const state = makeParty({
+    settings: {
+      visibility: "private",
+      questionRevealMode: "ready",
+      questionSource: "builtin",
+      spicyMode: true,
+      enabledTopics: ["animals"],
+    },
+    usedNormalQuestions: [...friendlyNormals],
+  });
+  startRound(state, makeContext([0, 0, 0]));
+  expect(state.round?.isSpicy).toBe(true);
+  expect(friendlyNormals.has(state.round!.normalQuestion)).toBe(false);
+});
+
 test("a builtin normal with only one available angle class still selects from that class", () => {
   const { pairById, groups } = builtinAngleGroups();
   const soleClass = [...groups.entries()].find(([, counts]) =>
@@ -457,6 +586,46 @@ function apply(state: PartyState, actorId: string, action: DeferredActionRequest
   applyGameAction(state, actorId, actionRequest(state, action), context);
 }
 
+function makeResultsParty(playerCount: number): PartyState {
+  const state = makeParty({
+    phase: "results",
+    settings: { visibility: "private", questionRevealMode: "ready", questionSource: "custom", roundCount: 5 },
+    customQuestions: [{ id: "custom:next", normalQuestion: "Favourite season?", impostorQuestion: "Favourite month?" }],
+  });
+  const ids = Array.from({ length: playerCount }, (_, index) =>
+    PLAYER_IDS[index] ?? `00000000-0000-4000-8000-${String(index + 1).padStart(12, "0")}`);
+  const colors: readonly ColorId[] = ["coral", "amber", "mint", "cyan", "blue", "violet"];
+  const template = state.players[0]!;
+  state.players = ids.map((id, index) => ({
+    ...template,
+    id,
+    sessionHash: String(index + 1).repeat(64),
+    name: `Player ${index + 1}`,
+    colorId: colors[index]!,
+    joinedAt: index,
+    connected: true,
+    disconnectedAt: null,
+  }));
+  state.hostId = ids[0]!;
+  state.lastRoundNumber = 1;
+  state.round = {
+    id: "00000000-0000-4000-8000-000000000099",
+    number: 1,
+    matchRound: 1,
+    participants: state.players.map(({ id, name, colorId }) => ({ id, name, colorId })),
+    normalQuestion: "Favourite season?",
+    impostorQuestion: "Favourite month?",
+    impostorId: ids[0]!,
+    answers: {},
+    readyPlayerIds: [],
+    rerollVoterIds: [],
+    nextRoundVoterIds: [],
+    votes: {},
+    questionRevealAt: null,
+  };
+  return state;
+}
+
 function submitAnswers(state: PartyState, context: PartyActionContext): void {
   for (const [index, playerId] of PLAYER_IDS.entries()) {
     apply(state, playerId, { type: "submit_answer", answer: `answer ${index + 1}` }, context);
@@ -561,13 +730,10 @@ test("answer submissions mark players ready and preserve answer privacy until th
   expect(nextRound.round?.nextRoundVoterIds).toEqual([PLAYER_IDS[1]]);
   expect(projectParty(nextRound, PLAYER_IDS[1], new Set(PLAYER_IDS)).round).toMatchObject({
     nextRoundVotes: 1,
-    nextRoundThreshold: 3,
+    nextRoundThreshold: 2,
     myNextRoundVote: true,
   });
   apply(nextRound, PLAYER_IDS[2], { type: "next_round" }, context);
-  expect(nextRound.phase).toBe("results");
-  expect(nextRound.round?.nextRoundVoterIds).toEqual([PLAYER_IDS[1], PLAYER_IDS[2]]);
-  apply(nextRound, HOST_ID, { type: "next_round" }, context);
   expect(nextRound.phase).toBe("answering");
   expect(nextRound.round?.id).not.toBe(state.round?.id);
   expect(nextRound.round?.number).toBe(2);
@@ -774,7 +940,7 @@ test("roundCount limits match rounds and starting from lobby resets matchRound a
   apply(state, PLAYER_IDS[2], { type: "vote", targetPlayerId: PLAYER_IDS[0] }, context);
   advanceGameDeadline(state, { ...context, now: context.now + 5_000 });
 
-  for (const playerId of PLAYER_IDS) apply(state, playerId, { type: "next_round" }, context);
+  for (const playerId of PLAYER_IDS.slice(0, 2)) apply(state, playerId, { type: "next_round" }, context);
   expect(state.round?.matchRound).toBe(2);
   submitAnswers(state, context);
   readyAll(state, context);
@@ -992,27 +1158,55 @@ test("vote_reroll reaches its strict majority from three through six players", (
   }
 });
 
-test("a disconnected final next-round voter is rejected without recording consent", () => {
-  const state = makeParty();
-  const context = makeContext(Array(8).fill(0));
-  startRound(state, context);
-  submitAnswers(state, context);
-  readyAll(state, context);
-  const impostorId = state.round!.impostorId;
-  for (const playerId of PLAYER_IDS) {
-    if (playerId !== impostorId) apply(state, playerId, { type: "vote", targetPlayerId: impostorId }, context);
+test("next-round thresholds start on a strict majority of current members", () => {
+  for (let playerCount = MIN_PLAYERS; playerCount <= MAX_PLAYERS; playerCount += 1) {
+    const state = makeResultsParty(playerCount);
+    const playerIds = state.players.map((player) => player.id);
+    const threshold = Math.floor(playerCount / 2) + 1;
+    const context = { ...makeContext([0, 0]), connectedIds: new Set(playerIds) };
+
+    expect(projectParty(state, playerIds[0]!, context.connectedIds).round?.nextRoundThreshold).toBe(threshold);
+    for (let index = 0; index < threshold - 1; index += 1) {
+      apply(state, playerIds[index]!, { type: "next_round" }, context);
+      expect(state.phase).toBe("results");
+    }
+    apply(state, playerIds[threshold - 1]!, { type: "next_round" }, context);
+    expect(state.phase).toBe("answering");
+    expect(state.round?.matchRound).toBe(2);
+    expect(state.round?.nextRoundVoterIds).toEqual([]);
   }
-  expect(advanceGameDeadline(state, { ...context, now: context.now + 5_000 })).toBe(true);
+});
 
-  apply(state, PLAYER_IDS[0], { type: "next_round" }, context);
-  apply(state, PLAYER_IDS[1], { type: "next_round" }, context);
-  const onlineContext = { ...context, connectedIds: new Set(PLAYER_IDS.slice(0, 2)) };
-  const error = caughtPartyError(() =>
-    applyGameAction(state, PLAYER_IDS[2], actionRequest(state, { type: "next_round" }), onlineContext));
-  expect(error.code).toBe("NOT_READY");
+test("next-round majority tolerates a disconnected minority but rejects a disconnected voter", () => {
+  const state = makeResultsParty(4);
+  const playerIds = state.players.map((player) => player.id);
+  const disconnected = state.players[3]!;
+  disconnected.connected = false;
+  disconnected.disconnectedAt = 1234;
+  const connectedIds = new Set(playerIds.slice(0, 3));
+  const context = { ...makeContext([0, 0]), connectedIds };
+
+  expect(projectParty(state, playerIds[0]!, connectedIds).round?.nextRoundThreshold).toBe(3);
+  apply(state, playerIds[0]!, { type: "next_round" }, context);
+  apply(state, playerIds[1]!, { type: "next_round" }, context);
   expect(state.phase).toBe("results");
-  expect(state.round?.nextRoundVoterIds).toEqual([PLAYER_IDS[0], PLAYER_IDS[1]]);
-
-  apply(state, PLAYER_IDS[2], { type: "next_round" }, context);
+  apply(state, playerIds[2]!, { type: "next_round" }, context);
   expect(state.phase).toBe("answering");
+  expect(state.round?.participants).toHaveLength(4);
+
+  const disconnectedVoterState = makeResultsParty(3);
+  const disconnectedVoterContext = {
+    ...makeContext(),
+    connectedIds: new Set(PLAYER_IDS.slice(0, 2)),
+  };
+  const error = caughtPartyError(() =>
+    applyGameAction(
+      disconnectedVoterState,
+      PLAYER_IDS[2],
+      actionRequest(disconnectedVoterState, { type: "next_round" }),
+      disconnectedVoterContext,
+    ),
+  );
+  expect(error.code).toBe("NOT_READY");
+  expect(disconnectedVoterState.round?.nextRoundVoterIds).toEqual([]);
 });

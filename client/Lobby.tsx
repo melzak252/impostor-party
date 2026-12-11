@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import type { ColorId, PartySettings, PartySnapshot, PlayerSnapshot } from "../shared/protocol";
-import { COLOR_PALETTE } from "../shared/protocol";
+import { COLOR_PALETTE, MAX_PLAYERS, MIN_PLAYERS } from "../shared/protocol";
 import { ApiError, describeApiError } from "./api";
 import {
   getStrings,
@@ -436,6 +436,11 @@ function SettingsPanel({
   const savedTopics: QuestionTopicId[] =
     rawEnabledTopics && rawEnabledTopics.length > 0 ? rawEnabledTopics : [...TOPIC_IDS];
   const activeTopics = topicsOpen && draftTopics ? draftTopics : savedTopics;
+  const topicsChanged = Boolean(isHost && draftTopics && (
+    draftTopics.length !== savedTopics.length ||
+    draftTopics.some((id, idx) => id !== savedTopics[idx])
+  ));
+  const topicsSaveDisabled = topicsChanged && (!connected || busy);
   const update = (patch: Partial<PartySettingsWithLanguage>) =>
     onChange({ ...settings, ...patch } as PartySettings);
 
@@ -445,12 +450,8 @@ function SettingsPanel({
   };
 
   const closeTopicsModal = () => {
-    if (isHost && draftTopics) {
-      const changed =
-        draftTopics.length !== savedTopics.length ||
-        draftTopics.some((id, idx) => id !== savedTopics[idx]);
-      if (changed) update({ enabledTopics: draftTopics });
-    }
+    if (topicsSaveDisabled) return;
+    if (topicsChanged && draftTopics) update({ enabledTopics: draftTopics });
     setTopicsOpen(false);
     setDraftTopics(null);
   };
@@ -763,7 +764,13 @@ function SettingsPanel({
                     All
                   </button>
                 )}
-                <button type="button" className="primary" onClick={closeTopicsModal}>
+                {topicsSaveDisabled && (
+                  <button type="button" className="secondary" onClick={() => {
+                    setTopicsOpen(false);
+                    setDraftTopics(null);
+                  }}>{t.common.dismiss}</button>
+                )}
+                <button type="button" className="primary" disabled={topicsSaveDisabled} onClick={closeTopicsModal}>
                   OK
                 </button>
               </div>
@@ -827,6 +834,11 @@ function LobbyView({
   const t = getStrings(lang);
   const isHost = snapshot.hostId === snapshot.selfId;
   const host = snapshot.players.find((player) => player.id === snapshot.hostId);
+  const capacityReason = snapshot.players.length > MAX_PLAYERS
+    ? t.lobby.tooManyPlayers(MAX_PLAYERS)
+    : snapshot.players.length < MIN_PLAYERS
+      ? t.lobby.tooFewPlayers(MIN_PLAYERS)
+      : null;
 
   const updateSettings = (settings: PartySettings) => {
     if (!isHost) return;
@@ -859,7 +871,7 @@ function LobbyView({
   };
 
   const startRound = () => {
-    if (!isHost || !connected || busy) return;
+    if (!isHost || !connected || busy || capacityReason) return;
     clearError();
     void act({ type: "start_round" });
   };
@@ -913,6 +925,7 @@ function LobbyView({
                   className="party-title-edit"
                   onSubmit={(event) => {
                     event.preventDefault();
+                    if (!connected || busy) return;
                     clearError();
                     void act({ type: "set_room_name", roomName: draftTitle });
                     setEditingTitle(false);
@@ -1004,7 +1017,7 @@ function LobbyView({
               <div>
                 <p className="eyebrow">{t.lobby.whosAtTable}</p>
                 <h2>
-                  {t.lobby.squad} <span className="count-badge count-badge-lg">{snapshot.players.length}/8</span>
+                  {t.lobby.squad} <span className="count-badge count-badge-lg">{snapshot.players.length}/{MAX_PLAYERS}</span>
                 </h2>
               </div>
               {isHost && <span className="sticker-badge">{t.lobby.youAreHost}</span>}
@@ -1022,6 +1035,9 @@ function LobbyView({
             <p className="muted small-copy">
               {t.lobby.offlineGraceNote}
             </p>
+            {capacityReason && (isHost || snapshot.players.length > MAX_PLAYERS) && (
+              <p className="muted small-copy" id="lobby-capacity-reason">{capacityReason}</p>
+            )}
           </section>
 
           <aside className="lobby-sidebar">
@@ -1044,7 +1060,13 @@ function LobbyView({
                 </button>
               )}
               {isHost && (
-                <button className="primary" type="button" disabled={!connected || busy} onClick={startRound}>
+                <button
+                  className="primary"
+                  type="button"
+                  disabled={!connected || busy || Boolean(capacityReason)}
+                  aria-describedby={capacityReason ? "lobby-capacity-reason" : undefined}
+                  onClick={startRound}
+                >
                   {t.lobby.startRound}
                 </button>
               )}
@@ -1108,6 +1130,13 @@ export function PartyPage() {
   useEffect(() => {
     if (party.removedReason) stopLobbyMusic();
   }, [party.removedReason]);
+  useEffect(() => {
+    if (party.status === "different-party" && (
+      currentParty.removedReason || currentParty.status === "not-member" || currentParty.error?.code === "PARTY_NOT_FOUND"
+    )) {
+      party.retry();
+    }
+  }, [currentParty.error?.code, currentParty.removedReason, currentParty.status, party.retry, party.status]);
 
   if (party.status === "invalid-code") {
     return (
@@ -1158,6 +1187,15 @@ export function PartyPage() {
             <div className="notice error-notice" role="alert">{describeApiError(currentParty.error)}</div>
           )}
         </section>
+      </main>
+    );
+  }
+
+  if (party.removedReason && !party.snapshot) {
+    return (
+      <main className="app-shell narrow-shell">
+        <TopBar />
+        <RemovedMessage reason={party.removedReason} />
       </main>
     );
   }

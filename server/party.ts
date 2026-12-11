@@ -1,6 +1,7 @@
 import { createHash, randomBytes, randomInt as cryptoRandomInt, randomUUID } from "node:crypto";
 import {
   COLOR_PALETTE,
+  MAX_PLAYERS,
   type ActionRequest,
   type GameLanguage,
   type PartyAction,
@@ -14,7 +15,6 @@ const SESSION_LIFETIME_MS = 30 * 24 * 60 * 60 * 1000;
 const RECONNECTION_GRACE_MS = 60 * 1000;
 const PARTY_INACTIVITY_MS = 24 * 60 * 60 * 1000;
 const REMOVED_SOCKET_CLOSE_DELAY_MS = 1_000;
-const MAX_PLAYERS = 8;
 const CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 const ACTIVE_ROUND_PHASES = new Set<PartyState["phase"]>(["answering", "answers", "question", "voting"]);
 
@@ -634,21 +634,25 @@ export class PartyService {
     this.isMaintaining = true;
     try {
       const now = this.now();
-      this.removeExpiredSessions(now);
-      this.removeExpiredMembers(now);
-      this.pruneInactiveParties(now);
-      this.advanceDeadlines(now);
+      this.runMaintenance(now, this.store.listParties());
     } finally {
       this.isMaintaining = false;
     }
   }
 
+  private runMaintenance(now: number, parties: PartyState[]): void {
+    const partiesById = new Map<string, PartyState>(parties.map((state) => [state.id, state]));
+    this.removeExpiredSessions(now, partiesById);
+    this.removeExpiredMembers(now, partiesById);
+    this.pruneInactiveParties(now, partiesById);
+    this.advanceDeadlines(now, partiesById);
+  }
+
   private recoverPersistedParties(): void {
     const now = this.now();
-    for (const party of this.store.listParties()) {
+    const parties = this.store.listParties();
+    for (const state of parties) {
       this.store.transaction(() => {
-        const state = this.store.getPartyById(party.id);
-        if (!state) return;
         if (this.store.listMembershipsForParty(state.id).length !== state.players.length) throw internalMembershipError();
         for (const player of state.players) this.assertMembershipRow(state, player);
         for (const player of state.players) {
@@ -659,12 +663,10 @@ export class PartyService {
         this.store.saveParty(state);
       });
     }
-    this.removeExpiredSessions(now);
-    this.pruneInactiveParties(now);
-    this.advanceDeadlines(now);
+    this.runMaintenance(now, parties);
   }
 
-  private removeExpiredSessions(now: number): void {
+  private removeExpiredSessions(now: number, partiesById: Map<string, PartyState>): void {
     for (const candidate of this.store.listExpiredSessions(now)) {
       const outcome = this.store.transaction(() => {
         const session = this.store.getSession(candidate.tokenHash);
@@ -675,7 +677,7 @@ export class PartyService {
           return null;
         }
 
-        const state = this.store.getPartyById(membership.partyId);
+        const state = partiesById.get(membership.partyId);
         if (!state) throw internalMembershipError();
         const player = state.players.find((person) => person.id === membership.playerId && person.sessionHash === candidate.tokenHash);
         if (!player) throw internalMembershipError();
@@ -689,19 +691,16 @@ export class PartyService {
         return { partyId: state.id, playerId: removed.id, deleted };
       });
       if (!outcome) continue;
-      if (outcome.partyId) {
-        this.removePlayerSockets(outcome.partyId, outcome.playerId, "expired");
-        if (outcome.deleted) this.removePartySockets(outcome.partyId, "expired");
-        else this.broadcast(outcome.partyId);
-      }
+      if (outcome.deleted) partiesById.delete(outcome.partyId);
+      this.removePlayerSockets(outcome.partyId, outcome.playerId, "expired");
+      if (outcome.deleted) this.removePartySockets(outcome.partyId, "expired");
+      else this.broadcast(outcome.partyId);
     }
   }
 
-  private removeExpiredMembers(now: number): void {
-    for (const party of this.store.listParties()) {
+  private removeExpiredMembers(now: number, partiesById: Map<string, PartyState>): void {
+    for (const state of partiesById.values()) {
       const outcome = this.store.transaction(() => {
-        const state = this.store.getPartyById(party.id);
-        if (!state) return null;
         const expired = state.players.filter((player) =>
           !player.connected && player.disconnectedAt !== null && now - player.disconnectedAt >= RECONNECTION_GRACE_MS,
         );
@@ -717,37 +716,42 @@ export class PartyService {
         return { partyId: state.id, playerIds: expired.map((player) => player.id), deleted };
       });
       if (!outcome) continue;
-      for (const playerId of outcome.playerIds) this.removePlayerSockets(outcome.partyId, playerId, "expired");
-      if (outcome.deleted) this.removePartySockets(outcome.partyId, "expired");
-      else this.broadcast(outcome.partyId);
+      if (outcome.deleted) {
+        partiesById.delete(outcome.partyId);
+        this.removePartySockets(outcome.partyId, "expired");
+      } else {
+        for (const playerId of outcome.playerIds) this.removePlayerSockets(outcome.partyId, playerId, "expired");
+        this.broadcast(outcome.partyId);
+      }
     }
   }
 
-  private pruneInactiveParties(now: number): void {
-    for (const party of this.store.listParties()) {
+  private pruneInactiveParties(now: number, partiesById: Map<string, PartyState>): void {
+    for (const state of partiesById.values()) {
       const deleted = this.store.transaction(() => {
-        const state = this.store.getPartyById(party.id);
-        if (!state || now - state.updatedAt < PARTY_INACTIVITY_MS) return false;
+        if (now - state.updatedAt < PARTY_INACTIVITY_MS) return false;
         this.store.deleteParty(state.id);
         return true;
       });
-      if (deleted) this.removePartySockets(party.id, "expired");
+      if (deleted) {
+        partiesById.delete(state.id);
+        this.removePartySockets(state.id, "expired");
+      }
     }
   }
 
-  private advanceDeadlines(now: number): void {
+  private advanceDeadlines(now: number, partiesById: Map<string, PartyState>): void {
     if (!this.deadlineHandler || this.isStopping) return;
-    for (const party of this.store.listParties()) {
+    for (const state of partiesById.values()) {
       const changed = this.store.transaction(() => {
-        const state = this.store.getPartyById(party.id);
-        if (!state || !this.deadlineHandler) return false;
+        if (!this.deadlineHandler) return false;
         if (!this.deadlineHandler(state, this.context(state.id, now))) return false;
         state.version += 1;
         state.updatedAt = now;
         this.store.saveParty(state);
         return true;
       });
-      if (changed) this.broadcast(party.id);
+      if (changed) this.broadcast(state.id);
     }
   }
 

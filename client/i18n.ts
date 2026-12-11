@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { MAX_PLAYERS, MIN_PLAYERS } from "../shared/protocol";
 
 export type SupportedLanguage = "en" | "pl" | "es" | "de" | "fr";
 
@@ -317,6 +318,8 @@ export interface TranslationStrings {
     youAreHost: string;
     offlineGraceNote: string;
     startRound: string;
+    tooManyPlayers: (limit: number) => string;
+    tooFewPlayers: (minimum: number) => string;
     footerTagline: string;
     invalidPartyCode: string;
     enterCodeFromHome: string;
@@ -421,8 +424,11 @@ export interface TranslationStrings {
     votingInstruction: string;
     rerollVote: (votes: number, needed: number) => string;
     rerollVoted: (votes: number, needed: number) => string;
-    nextRoundVote: (votes: number, needed: number) => string;
-    nextRoundVoted: (votes: number, needed: number) => string;
+    nextRoundVote: string;
+    nextRoundProgress: (votes: number, needed: number) => string;
+    copyQuestion: string;
+    questionCopied: string;
+    questionCopyFailed: string;
     backToLobby: string;
   };
 }
@@ -446,7 +452,7 @@ const en: TranslationStrings = {
     offline: "Offline",
   },
   home: {
-    eyebrow: "3-6 players · 1 sus prompt",
+    eyebrow: `${MIN_PLAYERS}–${MAX_PLAYERS} players · 1 sus prompt`,
     enterName: "Enter your name to continue.",
     nameMaxLength: "Names can be up to 20 characters.",
     invalidCode: "Enter a valid six-character party code.",
@@ -662,7 +668,7 @@ const en: TranslationStrings = {
     privateRoom: "Private room",
     publicRoom: "Public room",
     waitingRoom: "The Waiting Room",
-    hostedBy: (name, count) => `Hosted by ${name} · ${count}/8 homies`,
+    hostedBy: (name, count) => `Hosted by ${name} · ${count}/${MAX_PLAYERS} homies`,
     aPlayer: "a player",
     reconnectingNotice: "Reconnecting to your party. Actions are paused until the connection returns.",
     roundCancelled: (name) =>
@@ -672,6 +678,8 @@ const en: TranslationStrings = {
     youAreHost: "★ You are host",
     offlineGraceNote: "Offline homies keep their seat and colour for 60 seconds while they reconnect.",
     startRound: "Start round",
+    tooManyPlayers: (limit) => `Reduce the room to ${limit} players or fewer to start a round.`,
+    tooFewPlayers: (minimum) => `You need at least ${minimum} players to start a round.`,
     footerTagline: "Guard your prompt with your life.",
     invalidPartyCode: "That party code is not valid.",
     enterCodeFromHome: "Enter a code from the home page.",
@@ -778,8 +786,11 @@ const en: TranslationStrings = {
     votingInstruction: "Pick the player you think had the fake prompt, then lock in your vote.",
     rerollVote: (votes, needed) => `Reroll question (${votes}/${needed})`,
     rerollVoted: (votes, needed) => `Reroll voted (${votes}/${needed})`,
-    nextRoundVote: (votes, needed) => `Next round (${votes}/${needed})`,
-    nextRoundVoted: (votes, needed) => `Voted for next round (${votes}/${needed})`,
+    nextRoundVote: "Next round",
+    nextRoundProgress: (votes, needed) => `${votes}/${needed} votes needed`,
+    copyQuestion: "Copy question",
+    questionCopied: "Question copied.",
+    questionCopyFailed: "Couldn't copy. Select the question text to copy it manually.",
     backToLobby: "Back to lobby",
   },
 };
@@ -803,7 +814,7 @@ const pl: TranslationStrings = {
     offline: "Offline",
   },
   home: {
-    eyebrow: "3–6 ziomków · 1 podejrzane pytanie",
+    eyebrow: `${MIN_PLAYERS}–${MAX_PLAYERS} ziomków · 1 podejrzane pytanie`,
     enterName: "Wpisz swoje imię, aby kontynuować.",
     nameMaxLength: "Imię może mieć maksymalnie 20 znaków.",
     invalidCode: "Wpisz poprawny sześciocyfrowy kod pokoju.",
@@ -1019,7 +1030,7 @@ const pl: TranslationStrings = {
     privateRoom: "Pokój prywatny",
     publicRoom: "Pokój publiczny",
     waitingRoom: "Poczekalnia",
-    hostedBy: (name, count) => `Host: ${name} · ${count}/8 graczy`,
+    hostedBy: (name, count) => `Host: ${name} · ${count}/${MAX_PLAYERS} graczy`,
     aPlayer: "gracz",
     reconnectingNotice: "Ponowne łączenie z pokojem. Akcje są wstrzymane do powrotu połączenia.",
     roundCancelled: (name) =>
@@ -1029,6 +1040,8 @@ const pl: TranslationStrings = {
     youAreHost: "★ Jesteś hostem",
     offlineGraceNote: "Gracze offline zachowują miejsce i kolor przez 60 sekund na powrót.",
     startRound: "Rozpocznij rundę",
+    tooManyPlayers: (limit) => `Aby rozpocząć rundę, w pokoju może być najwyżej ${limit} graczy.`,
+    tooFewPlayers: (minimum) => `Aby rozpocząć rundę, potrzeba co najmniej ${minimum} graczy.`,
     footerTagline: "Strzeż swojego pytania jak oka w głowie.",
     invalidPartyCode: "Ten kod pokoju jest nieprawidłowy.",
     enterCodeFromHome: "Wpisz kod na stronie głównej.",
@@ -1134,8 +1147,11 @@ const pl: TranslationStrings = {
     votingInstruction: "Wybierz gracza, który Twoim zdaniem miał inne pytanie, i zatwierdź głos.",
     rerollVote: (votes, needed) => `Zmień pytanie (${votes}/${needed})`,
     rerollVoted: (votes, needed) => `Chcesz zmiany (${votes}/${needed})`,
-    nextRoundVote: (votes, needed) => `Następna runda (${votes}/${needed})`,
-    nextRoundVoted: (votes, needed) => `Głos oddany: następna runda (${votes}/${needed})`,
+    nextRoundVote: "Następna runda",
+    nextRoundProgress: (votes, needed) => `${votes}/${needed} wymaganych głosów`,
+    copyQuestion: "Kopiuj pytanie",
+    questionCopied: "Skopiowano pytanie.",
+    questionCopyFailed: "Nie udało się skopiować. Zaznacz tekst pytania, aby skopiować go ręcznie.",
     backToLobby: "Powrót do lobby",
   },
 };
@@ -1159,7 +1175,7 @@ const es: TranslationStrings = {
     offline: "Desconectado",
   },
   home: {
-    eyebrow: "3–6 amigos · 1 pregunta falsa",
+    eyebrow: `${MIN_PLAYERS}–${MAX_PLAYERS} amigos · 1 pregunta falsa`,
     enterName: "Escribe tu nombre para continuar.",
     nameMaxLength: "El nombre puede tener hasta 20 caracteres.",
     invalidCode: "Introduce un código de sala válido de seis caracteres.",
@@ -1375,7 +1391,7 @@ const es: TranslationStrings = {
     privateRoom: "Sala privada",
     publicRoom: "Sala pública",
     waitingRoom: "Sala de espera",
-    hostedBy: (name, count) => `Anfitrión: ${name} · ${count}/8 jugadores`,
+    hostedBy: (name, count) => `Anfitrión: ${name} · ${count}/${MAX_PLAYERS} jugadores`,
     aPlayer: "un jugador",
     reconnectingNotice: "Reconectando a tu sala. Las acciones están en pausa hasta que vuelva la conexión.",
     roundCancelled: (name) =>
@@ -1385,6 +1401,8 @@ const es: TranslationStrings = {
     youAreHost: "★ Eres anfitrión",
     offlineGraceNote: "Quienes se desconecten conservan su asiento y color 60 segundos para volver.",
     startRound: "Iniciar ronda",
+    tooManyPlayers: (limit) => `Reduce la sala a ${limit} jugadores o menos para iniciar una ronda.`,
+    tooFewPlayers: (minimum) => `Necesitas al menos ${minimum} jugadores para iniciar una ronda.`,
     footerTagline: "Protege tu pregunta con tu vida.",
     invalidPartyCode: "Ese código de sala no es válido.",
     enterCodeFromHome: "Introduce un código desde la página de inicio.",
@@ -1490,8 +1508,11 @@ const es: TranslationStrings = {
     votingInstruction: "Elige al jugador que crees que tuvo la pregunta falsa y confirma tu voto.",
     rerollVote: (votes, needed) => `Cambiar pregunta (${votes}/${needed})`,
     rerollVoted: (votes, needed) => `Votado cambiar (${votes}/${needed})`,
-    nextRoundVote: (votes, needed) => `Siguiente ronda (${votes}/${needed})`,
-    nextRoundVoted: (votes, needed) => `Voto para la siguiente ronda (${votes}/${needed})`,
+    nextRoundVote: "Siguiente ronda",
+    nextRoundProgress: (votes, needed) => `${votes}/${needed} votos necesarios`,
+    copyQuestion: "Copiar pregunta",
+    questionCopied: "Pregunta copiada.",
+    questionCopyFailed: "No se pudo copiar. Selecciona el texto de la pregunta para copiarlo manualmente.",
     backToLobby: "Volver al lobby",
   },
 };
@@ -1515,7 +1536,7 @@ const de: TranslationStrings = {
     offline: "Offline",
   },
   home: {
-    eyebrow: "3–6 Leute · 1 verdächtige Frage",
+    eyebrow: `${MIN_PLAYERS}–${MAX_PLAYERS} Leute · 1 verdächtige Frage`,
     enterName: "Gib deinen Namen ein, um fortzufahren.",
     nameMaxLength: "Namen dürfen maximal 20 Zeichen lang sein.",
     invalidCode: "Gib einen gültigen sechsstelligen Raumcode ein.",
@@ -1731,7 +1752,7 @@ const de: TranslationStrings = {
     privateRoom: "Privater Raum",
     publicRoom: "Öffentlicher Raum",
     waitingRoom: "Warteraum",
-    hostedBy: (name, count) => `Host: ${name} · ${count}/8 Spieler`,
+    hostedBy: (name, count) => `Host: ${name} · ${count}/${MAX_PLAYERS} Spieler`,
     aPlayer: "ein Spieler",
     reconnectingNotice: "Verbindung zum Raum wird wiederhergestellt. Aktionen pausieren bis dahin.",
     roundCancelled: (name) =>
@@ -1741,6 +1762,8 @@ const de: TranslationStrings = {
     youAreHost: "★ Du bist Host",
     offlineGraceNote: "Offline-Spieler behalten Platz und Farbe 60 Sekunden lang zur Rückkehr.",
     startRound: "Runde starten",
+    tooManyPlayers: (limit) => `Für den Start einer Runde dürfen höchstens ${limit} Personen im Raum sein.`,
+    tooFewPlayers: (minimum) => `Für den Start einer Runde brauchst du mindestens ${minimum} Personen.`,
     footerTagline: "Behüte deine Frage wie deinen Augapfel.",
     invalidPartyCode: "Dieser Raumcode ist ungültig.",
     enterCodeFromHome: "Gib einen Code auf der Startseite ein.",
@@ -1846,8 +1869,11 @@ const de: TranslationStrings = {
     votingInstruction: "Wähle die Person, die vermutlich die falsche Frage hatte, und gib deine Stimme ab.",
     rerollVote: (votes, needed) => `Frage neu würfeln (${votes}/${needed})`,
     rerollVoted: (votes, needed) => `Für Neu-Wurf (${votes}/${needed})`,
-    nextRoundVote: (votes, needed) => `Nächste Runde (${votes}/${needed})`,
-    nextRoundVoted: (votes, needed) => `Für die nächste Runde gestimmt (${votes}/${needed})`,
+    nextRoundVote: "Nächste Runde",
+    nextRoundProgress: (votes, needed) => `${votes} von ${needed} nötigen Stimmen`,
+    copyQuestion: "Frage kopieren",
+    questionCopied: "Frage kopiert.",
+    questionCopyFailed: "Kopieren fehlgeschlagen. Markiere den Fragetext, um ihn manuell zu kopieren.",
     backToLobby: "Zurück zur Lobby",
   },
 };
@@ -1871,7 +1897,7 @@ const fr: TranslationStrings = {
     offline: "Hors ligne",
   },
   home: {
-    eyebrow: "3–6 joueurs · 1 question louche",
+    eyebrow: `${MIN_PLAYERS}–${MAX_PLAYERS} joueurs · 1 question louche`,
     enterName: "Entre ton pseudo pour continuer.",
     nameMaxLength: "Le pseudo peut contenir jusqu'à 20 caractères.",
     invalidCode: "Entre un code de salon valide à six caractères.",
@@ -2087,7 +2113,7 @@ const fr: TranslationStrings = {
     privateRoom: "Salon privé",
     publicRoom: "Salon public",
     waitingRoom: "Salle d'attente",
-    hostedBy: (name, count) => `Hôte : ${name} · ${count}/8 joueurs`,
+    hostedBy: (name, count) => `Hôte : ${name} · ${count}/${MAX_PLAYERS} joueurs`,
     aPlayer: "un joueur",
     reconnectingNotice: "Reconnexion au salon. Les actions sont en pause jusqu'au retour du réseau.",
     roundCancelled: (name) =>
@@ -2097,6 +2123,8 @@ const fr: TranslationStrings = {
     youAreHost: "★ Tu es l'hôte",
     offlineGraceNote: "Les joueurs hors ligne gardent leur place et couleur 60 secondes pour revenir.",
     startRound: "Lancer la manche",
+    tooManyPlayers: (limit) => `Réduis le salon à ${limit} joueurs maximum pour lancer une manche.`,
+    tooFewPlayers: (minimum) => `Il faut au moins ${minimum} joueurs pour lancer une manche.`,
     footerTagline: "Garde ta question secrète coûte que coûte.",
     invalidPartyCode: "Ce code de salon est invalide.",
     enterCodeFromHome: "Entre un code depuis la page d'accueil.",
@@ -2202,8 +2230,11 @@ const fr: TranslationStrings = {
     votingInstruction: "Choisis la personne qui avait selon toi la fausse question, puis confirme ton vote.",
     rerollVote: (votes, needed) => `Changer la question (${votes}/${needed})`,
     rerollVoted: (votes, needed) => `Vote pour changer (${votes}/${needed})`,
-    nextRoundVote: (votes, needed) => `Manche suivante (${votes}/${needed})`,
-    nextRoundVoted: (votes, needed) => `Vote pour la manche suivante (${votes}/${needed})`,
+    nextRoundVote: "Manche suivante",
+    nextRoundProgress: (votes, needed) => `${votes}/${needed} votes nécessaires`,
+    copyQuestion: "Copier la question",
+    questionCopied: "Question copiée.",
+    questionCopyFailed: "Impossible de copier. Sélectionne le texte de la question pour le copier manuellement.",
     backToLobby: "Retour au salon",
   },
 };

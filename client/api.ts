@@ -2,6 +2,7 @@ import { z } from "zod";
 import {
   ActionRequestSchema,
   ColorIdSchema,
+  MAX_PLAYERS,
   PartySettingsSchema,
   PhaseSchema,
   QuestionPairSchema,
@@ -23,7 +24,7 @@ export interface PublicParty {
   roomName?: string;
   hostName: string;
   playerCount: number;
-  maxPlayers: 8;
+  maxPlayers: typeof MAX_PLAYERS;
 }
 
 export class ApiError extends Error {
@@ -108,7 +109,7 @@ const PublicPartyListSchema = z.object({
     roomName: z.string().optional(),
     hostName: z.string(),
     playerCount: z.number().int().nonnegative(),
-    maxPlayers: z.literal(8),
+    maxPlayers: z.literal(MAX_PLAYERS),
   }).strict()),
 }).strict();
 
@@ -157,9 +158,10 @@ function requireSnapshot(payload: unknown): PartySnapshot {
   throw new ApiError("INTERNAL_ERROR", "The server returned an invalid party snapshot.", 500);
 }
 
-export async function createSession(): Promise<SessionResponse> {
+export async function createSession(signal?: AbortSignal): Promise<SessionResponse> {
   const payload = await request("/api/session", {
     method: "POST",
+    signal,
     body: JSON.stringify({}),
   });
   const parsed = SessionResponseSchema.safeParse(payload);
@@ -207,10 +209,10 @@ export async function joinParty(code: string, name: string): Promise<PartySnapsh
   return requireSnapshot(payload);
 }
 
-export async function getParty(code: string): Promise<PartySnapshot> {
+export async function getParty(code: string, signal?: AbortSignal): Promise<PartySnapshot> {
   const normalizedCode = normalizePartyCode(code);
   if (!normalizedCode) throw new ApiError("VALIDATION_ERROR", "Enter a valid six-character party code.", 400);
-  const payload = await request(`/api/parties/${normalizedCode}`);
+  const payload = await request(`/api/parties/${normalizedCode}`, { signal });
   return requireSnapshot(payload);
 }
 

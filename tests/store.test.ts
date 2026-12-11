@@ -4,6 +4,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { PartyState } from "../server/model";
+import { PartyService } from "../server/party";
 import { PartyStore } from "../server/store";
 
 test("party documents survive store close and reopen", async () => {
@@ -115,6 +116,60 @@ test("corrupt party JSON reports an error and remains preserved", async () => {
     expect(row.state_json).toBe(corruptJson);
     raw.close();
   } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test("legacy eight-player parties survive startup recovery", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "impostor-legacy-party-"));
+  const path = join(directory, "party.sqlite");
+  let store: PartyStore | undefined;
+  let recoveredStore: PartyStore | undefined;
+  try {
+    const now = 1_700_000_000_000;
+    store = new PartyStore(path);
+    const colors = ["coral", "amber", "mint", "cyan", "blue", "violet", "rose", "lime"] as const;
+    const players = colors.map((colorId, index) => ({
+      id: `00000000-0000-4000-8000-${String(index + 1).padStart(12, "0")}`,
+      sessionHash: String(index + 1).repeat(64),
+      name: `Player ${index + 1}`,
+      colorId,
+      joinedAt: now + index,
+      connected: true,
+      disconnectedAt: null,
+    }));
+    const state: PartyState = {
+      id: "00000000-0000-4000-8000-000000000099",
+      code: "ABC234",
+      version: 1,
+      createdAt: now,
+      updatedAt: now,
+      hostId: players[0]!.id,
+      phase: "lobby",
+      settings: { visibility: "private", questionRevealMode: "ready", questionSource: "builtin" },
+      players,
+      customQuestions: [],
+      usedQuestionIds: [],
+      lastRoundNumber: 0,
+      round: null,
+      bannedSessionHashes: [],
+      notice: null,
+    };
+
+    for (const player of players) store.insertSession(player.sessionHash, now + 60_000);
+    store.saveParty(state);
+    for (const player of players) store.putMembership(player.sessionHash, state.id, player.id);
+    store.close();
+    store = undefined;
+
+    recoveredStore = new PartyStore(path);
+    new PartyService(recoveredStore, () => now, () => 0);
+    const recovered = recoveredStore.getPartyByCode(state.code);
+    expect(recovered?.players).toHaveLength(8);
+    expect(recovered?.players.every((player) => !player.connected)).toBe(true);
+  } finally {
+    store?.close();
+    recoveredStore?.close();
     await rm(directory, { recursive: true, force: true });
   }
 });

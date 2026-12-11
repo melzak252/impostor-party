@@ -1418,6 +1418,25 @@ input:focus-visible, select:focus-visible, textarea:focus-visible {
 .round-heading-card .eyebrow { margin: 0 0 2px; }
 .round-heading-card .count-badge { flex: 0 0 auto; background: var(--cyan); }
 .round-actions { display: flex; grid-column: 1 / -1; flex-wrap: wrap; justify-content: flex-end; gap: 10px; margin: 0; }
+.next-round-control { display: grid; grid-column: 1 / -1; grid-row: 2; gap: 6px; }
+.next-round-button { min-height: 60px; flex-wrap: wrap; gap: 8px 14px; font-size: clamp(1.25rem, 3vw, 1.65rem); }
+.next-round-button[aria-pressed="true"] { background: var(--mint); }
+.next-round-progress {
+  padding: 4px 10px;
+  border: 2px solid currentColor;
+  border-radius: 999px;
+  font-size: .9rem;
+  font-variant-numeric: tabular-nums;
+}
+.next-round-capacity { margin: 0; color: var(--paper); text-align: center; }
+
+.copyable-question { display: grid; justify-items: start; gap: 6px; min-width: 0; }
+.copyable-question > :is(h2, p) { -webkit-user-select: text; user-select: text; }
+.copyable-question .quiet-button { min-height: 40px; }
+.question-copy-status { color: var(--ink-soft); font-size: .8rem; line-height: 1.25; }
+.question-copy-status:empty { position: absolute; }
+.private-question-front .copyable-question,
+.round-question-front .copyable-question { justify-items: center; text-align: center; }
 
 /* Round Progress Strip */
 .round-progress-strip { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 0; padding: 0; list-style: none; }
@@ -2083,6 +2102,9 @@ input:focus-visible, select:focus-visible, textarea:focus-visible {
   grid-column: 1 / -1;
   grid-row: 3;
 }
+.round-stage-results:has(.next-round-control) { grid-template-rows: auto auto minmax(0, 1fr) auto; }
+.round-stage-results:has(.next-round-control) :is(.round-question-column, .round-answer-section) { grid-row: 3; }
+.round-stage-results:has(.next-round-control) .round-actions { grid-row: 4; }
 
 /* Results Stage */
 .round-results-card {
@@ -2252,7 +2274,7 @@ input:focus-visible, select:focus-visible, textarea:focus-visible {
   .round-progress-strip .player-face,
   .round-answer-player .player-face { width: 34px !important; height: 34px !important; flex: 0 0 34px !important; border-radius: 11px !important; }
   .round-stage-answering .private-question-card { display: flex; flex-direction: column; gap: 10px; padding: 14px; }
-  .round-stage-answering .private-question-flip { height: 200px; min-height: 200px; }
+  .round-stage-answering .private-question-flip { height: auto; min-height: 200px; }
   .round-stage-answering .answer-form { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 8px; padding: 12px; }
   .round-stage-answering .answer-form .field-label, .round-stage-answering .answer-form .small-copy { grid-column: 1 / -1; }
   .round-stage-answering .answer-form .primary { min-width: 132px; }

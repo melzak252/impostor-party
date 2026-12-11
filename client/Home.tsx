@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { Link, useNavigate, useParams } from "react-router";
+import { MAX_PLAYERS, MIN_PLAYERS } from "../shared/protocol";
 import {
   ApiError,
   createParty,
@@ -54,6 +55,31 @@ function Header() {
   );
 }
 
+function useSavedParty(
+  code: string,
+  setSession: (session: SessionResponse) => void,
+  setMessage: (message: string) => void,
+  t: TranslationStrings,
+) {
+  const party = useParty(code);
+  const { currentPartyCode, error, removedReason, status } = party;
+  const errorCode = error?.code;
+  useEffect(() => {
+    if (removedReason) {
+      setSession({ currentPartyCode: null });
+      setMessage(removedReason === "kicked"
+        ? t.home.removedKicked
+        : removedReason === "expired" ? t.home.removedExpired : t.home.removedLeft);
+    } else if (status === "not-member" || errorCode === "PARTY_NOT_FOUND") {
+      setSession({ currentPartyCode: null });
+      setMessage(t.lobby.notInParty);
+    } else if (status === "different-party") {
+      setSession({ currentPartyCode });
+    }
+  }, [currentPartyCode, errorCode, removedReason, status, setSession, setMessage, t]);
+  return party;
+}
+
 export function Home() {
   const navigate = useNavigate();
   const [lang] = useLanguage();
@@ -69,7 +95,7 @@ export function Home() {
   const [inviteCode, setInviteCode] = useState("");
   const [message, setMessage] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const currentParty = useParty(session?.currentPartyCode ?? "");
+  const currentParty = useSavedParty(session?.currentPartyCode ?? "", setSession, setMessage, t);
 
   useEffect(() => {
     let active = true;
@@ -87,16 +113,6 @@ export function Home() {
     });
     return () => { active = false; };
   }, [sessionRetry]);
-
-  useEffect(() => {
-    if (!currentParty.removedReason) return;
-    setSession({ currentPartyCode: null });
-    setMessage(currentParty.removedReason === "kicked"
-      ? t.home.removedKicked
-      : currentParty.removedReason === "expired"
-        ? t.home.removedExpired
-        : t.home.removedLeft);
-  }, [currentParty.removedReason, t]);
 
   const refreshParties = useCallback(async () => {
     try {
@@ -248,7 +264,7 @@ export function Home() {
           <p>{t.home.heroBody}</p>
           <Link to="/suggest" className="secondary link-button">{t.suggest.title}</Link>
           <div className="hero-facts">
-            <span><strong>3–6</strong> {t.home.factHomies}</span>
+            <span><strong>{MIN_PLAYERS}–{MAX_PLAYERS}</strong> {t.home.factHomies}</span>
             <span><strong>1</strong> {t.home.factOddPrompt}</span>
             <span><strong>0</strong> {t.home.factChill}</span>
           </div>
@@ -423,7 +439,7 @@ export function JoinPage() {
   const [message, setMessage] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [retry, setRetry] = useState(0);
-  const currentParty = useParty(session?.currentPartyCode ?? "");
+  const currentParty = useSavedParty(session?.currentPartyCode ?? "", setSession, setMessage, t);
 
   useEffect(() => {
     let active = true;
@@ -441,16 +457,6 @@ export function JoinPage() {
     });
     return () => { active = false; };
   }, [retry]);
-
-  useEffect(() => {
-    if (!currentParty.removedReason) return;
-    setSession({ currentPartyCode: null });
-    setMessage(currentParty.removedReason === "kicked"
-      ? t.home.removedKicked
-      : currentParty.removedReason === "expired"
-        ? t.home.removedExpired
-        : t.home.removedLeft);
-  }, [currentParty.removedReason, t]);
 
   const handleLeaveCurrent = async () => {
     if (!session?.currentPartyCode || busy || !currentParty.connected) return;
