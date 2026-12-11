@@ -145,20 +145,39 @@ function nextPartySnapshot(socket: WebSocket, matches: (snapshot: Record<string,
 test("a public party is discoverable only while its host has an authenticated socket", async () => {
   const directory = await mkdtemp(join(tmpdir(), "impostor-party-api-"));
   const app = await createApp({ port: 0, hostname: "127.0.0.1", dbPath: join(directory, "party.sqlite") });
+  let hostSocket: WebSocket | undefined;
+  let observerSocket: WebSocket | undefined;
   try {
     const host = await makeSession(app);
     const created = await createParty(app, host.cookie, "Host", "public");
     expect(created.response.status).toBe(201);
     const code = stringField(snapshot(created), "code");
+    const hostId = stringField(snapshot(created), "selfId");
 
     expect(field((await jsonRequest(app, "/api/parties")).body, "parties")).toEqual([]);
-    const socket = await connectPartySocket(app, host.cookie, code);
-    const listing = await jsonRequest(app, "/api/parties");
-    expect(field(listing.body, "parties")).toEqual([{ code, hostName: "Host", playerCount: 1, maxPlayers: 6 }]);
+    hostSocket = await connectPartySocket(app, host.cookie, code);
 
-    await closePartySocket(socket);
+    const observer = await makeSession(app);
+    const joined = await jsonRequest(app, `/api/parties/${code}/join`, {
+      method: "POST", cookie: observer.cookie, body: { name: "Observer" },
+    });
+    expect(joined.response.status).toBe(200);
+    observerSocket = await connectPartySocket(app, observer.cookie, code);
+
+    const listing = await jsonRequest(app, "/api/parties");
+    expect(field(listing.body, "parties")).toEqual([{ code, hostName: "Host", playerCount: 2, maxPlayers: 6 }]);
+
+    const hostDisconnected = nextPartySnapshot(observerSocket, (value) => {
+      const player = arrayField(value, "players").find((candidate) => stringField(candidate, "id") === hostId);
+      return field(player, "connected") === false;
+    });
+    await closePartySocket(hostSocket);
+    hostSocket = undefined;
+    await hostDisconnected;
     expect(field((await jsonRequest(app, "/api/parties")).body, "parties")).toEqual([]);
   } finally {
+    if (hostSocket) await closePartySocket(hostSocket);
+    if (observerSocket) await closePartySocket(observerSocket);
     await app.close();
     await rm(directory, { recursive: true, force: true });
   }
