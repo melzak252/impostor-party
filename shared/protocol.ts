@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-export const APP_VERSION = "1.4.2";
+export const APP_VERSION = "1.4.3";
 export const APP_EDITION_SCHEMA = z.enum(["web", "play"]);
 export type AppEdition = z.infer<typeof APP_EDITION_SCHEMA>;
 export const TERMS_VERSION = "1";

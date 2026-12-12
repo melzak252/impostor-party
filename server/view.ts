@@ -35,6 +35,8 @@ export function projectParty(state: PartyState, viewerId: string, connectedIds: 
   if (!round) return snapshot;
 
   const totalRounds = state.settings.roundCount ?? 5;
+  const sameRoom = state.settings.playMode === "same_room";
+  const enteredVoting = sameRoom && state.phase === "voting" && round.readyPlayerIds.includes(viewer.id);
   const roundSnapshot: RoundSnapshot = {
     id: round.id,
     number: round.number,
@@ -42,7 +44,7 @@ export function projectParty(state: PartyState, viewerId: string, connectedIds: 
     totalRounds,
     isSpicy: Boolean(round.isSpicy),
     canVote: viewer.id !== round.impostorId && (
-      state.settings.playMode !== "same_room" || state.phase === "voting" || state.phase === "results"
+      !sameRoom || enteredVoting || state.phase === "results"
     ),
     participants: round.participants.map((participant) => ({ ...participant })),
     privateQuestion: viewer.id === round.impostorId ? round.impostorQuestion : round.normalQuestion,
@@ -61,10 +63,16 @@ export function projectParty(state: PartyState, viewerId: string, connectedIds: 
 
   if (
     state.phase === "results"
-    || (state.settings.playMode !== "same_room"
+    || (!sameRoom
       && (state.phase === "answers" || state.phase === "question" || state.phase === "voting"))
   ) {
     roundSnapshot.answers = { ...round.answers };
+  } else if (enteredVoting) {
+    const answers: Record<string, string> = {};
+    for (const { id } of round.participants) {
+      if (id !== viewer.id && Object.hasOwn(round.answers, id)) answers[id] = round.answers[id]!;
+    }
+    roundSnapshot.answers = answers;
   }
   if (state.phase === "question" || state.phase === "voting" || state.phase === "results") {
     roundSnapshot.normalQuestion = round.normalQuestion;

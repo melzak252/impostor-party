@@ -11,7 +11,7 @@ import {
   type QuestionTopicId,
   type SafetyReportKind,
 } from "../shared/protocol";
-import type { PartyState, PlayerState } from "./model";
+import type { PartyState, PlayerState, RoundState } from "./model";
 import { PartyStore, type SafetyReportRecord } from "./store";
 import { projectParty } from "./view";
 import { getPlayQuestionPairs } from "./questionsPlay";
@@ -100,6 +100,30 @@ function apiError(code: ApiErrorCode, status: number, message: string, snapshot?
   return new PartyError(code, status, message, snapshot);
 }
 
+export function matchesActionStage(state: PartyState, request: ActionRequest): boolean {
+  return request.roundId === (state.round?.id ?? null) && (
+    request.expectedPhase === state.phase
+    // Two players may continue from the revealed question before either receives the voting update.
+    || (state.settings.playMode === "same_room"
+      && request.expectedPhase === "question"
+      && state.phase === "voting"
+      && request.action.type === "set_ready"
+      && request.action.ready)
+  );
+}
+
+function phaseWakeAt(
+  party: Pick<PartyState, "phase" | "settings"> & {
+    round: Pick<RoundState, "questionRevealAt" | "voteDeadlineAt"> | null;
+  },
+): number | null {
+  if (party.phase === "voting") return party.round?.voteDeadlineAt ?? null;
+  if (party.phase === "answers" && party.settings.playMode === "same_room") {
+    return party.round?.questionRevealAt ?? null;
+  }
+  return null;
+}
+
 export function hashSessionToken(token: string): string {
   return createHash("sha256").update(token).digest("hex");
 }
@@ -185,7 +209,7 @@ export class PartyService {
   private readonly sockets = new Map<string, Map<string, Set<PartySocket>>>();
   private gameActionHandler: PartyActionHandler | null = null;
   private deadlineHandler: PhaseDeadlineHandler | null = null;
-  private voteWake: { deadlineAt: number; timer: ReturnType<typeof setTimeout> } | null = null;
+  private deadlineWake: { deadlineAt: number; timer: ReturnType<typeof setTimeout> } | null = null;
   private isStopping = false;
   private isMaintaining = false;
   private lastReportCleanupAt = 0;
@@ -210,7 +234,7 @@ export class PartyService {
 
   stop(): void {
     this.isStopping = true;
-    this.scheduleVoteWake(null);
+    this.scheduleDeadlineWake(null);
   }
 
   createSession(): SessionInfo {
@@ -499,8 +523,7 @@ export class PartyService {
       if (action.type === "leave" || action.type === "kick") {
         actor = this.requireMember(state, sessionHash);
       } else {
-        const currentRoundId = state.round?.id ?? null;
-        if (request.expectedPhase !== state.phase || request.roundId !== currentRoundId) {
+        if (!matchesActionStage(state, request)) {
           const membership = this.store.getMembership(sessionHash);
           if (membership?.partyId === state.id) {
             const currentMember = state.players.find((player) =>
@@ -620,11 +643,9 @@ export class PartyService {
       if (outcome.snapshot) return { snapshot: outcome.snapshot };
       throw new Error("A kick removed the acting host");
     }
-    if (request.action.type === "vote") {
-      const deadlineAt = outcome.snapshot.round?.voteDeadlineAt;
-      if (deadlineAt != null && (!this.voteWake || deadlineAt < this.voteWake.deadlineAt)) {
-        this.scheduleVoteWake(deadlineAt);
-      }
+    const deadlineAt = phaseWakeAt(outcome.snapshot);
+    if (deadlineAt !== null && (!this.deadlineWake || deadlineAt < this.deadlineWake.deadlineAt)) {
+      this.scheduleDeadlineWake(deadlineAt);
     }
     if (outcome.kind === "changed") this.broadcast(outcome.partyId);
     return { snapshot: outcome.snapshot };
@@ -1010,7 +1031,7 @@ export class PartyService {
 
   private advanceDeadlines(now: number, partiesById: Map<string, PartyState>): void {
     if (!this.deadlineHandler || this.isStopping) return;
-    let nextVoteDeadlineAt: number | null = null;
+    let nextDeadlineAt: number | null = null;
     for (const state of partiesById.values()) {
       const changed = this.store.transaction(() => {
         if (!this.deadlineHandler) return false;
@@ -1021,25 +1042,25 @@ export class PartyService {
         return true;
       });
       if (changed) this.broadcast(state.id);
-      const voteDeadlineAt = state.phase === "voting" ? state.round?.voteDeadlineAt : null;
-      if (voteDeadlineAt != null && (nextVoteDeadlineAt === null || voteDeadlineAt < nextVoteDeadlineAt)) {
-        nextVoteDeadlineAt = voteDeadlineAt;
+      const deadlineAt = phaseWakeAt(state);
+      if (deadlineAt !== null && (nextDeadlineAt === null || deadlineAt < nextDeadlineAt)) {
+        nextDeadlineAt = deadlineAt;
       }
     }
-    this.scheduleVoteWake(nextVoteDeadlineAt);
+    this.scheduleDeadlineWake(nextDeadlineAt);
   }
 
-  private scheduleVoteWake(deadlineAt: number | null): void {
-    if ((this.voteWake?.deadlineAt ?? null) === deadlineAt) return;
-    if (this.voteWake) clearTimeout(this.voteWake.timer);
-    this.voteWake = null;
+  private scheduleDeadlineWake(deadlineAt: number | null): void {
+    if ((this.deadlineWake?.deadlineAt ?? null) === deadlineAt) return;
+    if (this.deadlineWake) clearTimeout(this.deadlineWake.timer);
+    this.deadlineWake = null;
     if (deadlineAt === null) return;
     const timer = setTimeout(() => {
-      this.voteWake = null;
+      this.deadlineWake = null;
       try { this.maintenance(); }
       catch { console.error("Party maintenance failed"); }
     }, Math.max(0, deadlineAt - this.now()));
-    this.voteWake = { deadlineAt, timer };
+    this.deadlineWake = { deadlineAt, timer };
   }
 
   private generateCode(): string {

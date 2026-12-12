@@ -19,6 +19,7 @@ import { getStrings, LANGUAGE_OPTIONS, useLanguage, type SupportedLanguage, type
 import { useEdition } from "./AppEdition";
 import { PlayConsent } from "./PlayConsent";
 import { usePlayStrings } from "./playStrings";
+import "./mobile-entry.css";
 
 function validName(value: string, t: TranslationStrings): string | null {
   const name = value.trim();
@@ -34,12 +35,12 @@ function Header() {
   const play = usePlayStrings();
 
   return (
-    <header className="topbar">
+    <header className="topbar entry-topbar">
       <Link to="/" className="brand">
         <span className="brand-mark" aria-hidden="true" />
         <span>{t.common.brand}</span>
       </Link>
-      <div style={{ display: "flex", alignItems: "center", gap: "10px", flexWrap: "wrap", justifyContent: "flex-end" }}>
+      <div className="entry-topbar-controls">
         <span className="eyebrow">{t.home.eyebrow}</span>
         <AudioControls />
         {config?.edition === "web" && <Link to="/questions" className="secondary link-button header-questions-btn">
@@ -47,10 +48,10 @@ function Header() {
         </Link>}
         {config?.edition === "play" && <Link to="/support" className="secondary link-button">{play.support}</Link>}
         <select
+          className="entry-language"
           aria-label="Language"
           value={lang}
           onChange={(event) => setLang(event.target.value as SupportedLanguage)}
-          style={{ width: "auto", minHeight: "34px", padding: "4px 8px", fontSize: "0.8125rem" }}
         >
           {LANGUAGE_OPTIONS.map((option) => (
             <option key={option.code} value={option.code}>
@@ -228,7 +229,7 @@ export function Home() {
   const cannotJoin = sessionLoading || !session || Boolean(currentCode) || busy || needsTerms;
 
   return (
-    <main className="app-shell home-shell">
+    <main className="app-shell home-shell entry-shell">
       <Header />
 
       {sessionError && (
@@ -268,7 +269,7 @@ export function Home() {
         </section>
       )}
 
-      <section className="hero home-hero">
+      <div className="home-hero entry-layout">
         <div className="home-hero-copy">
           <p className="eyebrow">{t.home.heroEyebrow}</p>
           <h1>{t.home.heroTitleLine1}<br /><span>{t.home.heroTitleLine2}</span></h1>
@@ -284,7 +285,76 @@ export function Home() {
           </div>
         </div>
 
-        <div className="home-table" aria-label={t.home.demoAriaLabel}>
+        {session && !sessionLoading && needsTerms && config && (
+          <section className="card play-panel">
+            <h2>{play.terms}</h2>
+            <PlayConsent key={config.termsVersion} version={config.termsVersion} onAccepted={(acceptedTermsVersion) => {
+              setSession((value) => value && { ...value, acceptedTermsVersion });
+            }} />
+          </section>
+        )}
+
+        <div className="home-grid">
+          <section className="card form-card create-room-card">
+            <div className="form-card-heading">
+              <div>
+                <p className="eyebrow">{t.home.createEyebrow}</p>
+                <h2>{t.home.createTitle}</h2>
+              </div>
+              <span className="sticker-badge sticker-badge--mint">{t.home.hostBadge}</span>
+            </div>
+            <form onSubmit={(event) => void handleCreate(event)}>
+              <div className="field-stack">
+                <label className="field-label" htmlFor="home-name">{t.home.yourNickname}</label>
+                <input
+                  id="home-name"
+                  autoComplete="nickname"
+                  maxLength={20}
+                  value={name}
+                  onChange={(event) => setName(event.target.value)}
+                  placeholder={t.home.nicknamePlaceholder}
+                  disabled={busy}
+                />
+              </div>
+              <button
+                className="primary full-button"
+                type="submit"
+                disabled={cannotJoin || Boolean(validName(name, t))}
+              >
+                {busy ? t.home.creatingRoom : t.home.createButton}
+              </button>
+            </form>
+          </section>
+
+          <section className="card form-card join-room-card">
+            <div className="form-card-heading">
+              <div>
+                <p className="eyebrow">{t.home.joinEyebrow}</p>
+                <h2>{t.home.joinTitle}</h2>
+              </div>
+              <span className="sticker-badge sticker-badge--cyan">{t.home.sixChars}</span>
+            </div>
+            <p>{t.home.joinCopy}</p>
+            <form className="join-form" onSubmit={handleCodeSubmit}>
+              <div className="field-stack">
+                <label className="field-label" htmlFor="invite-code">{t.home.partyCode}</label>
+                <input
+                  id="invite-code"
+                  autoCapitalize="characters"
+                  autoComplete="off"
+                  maxLength={12}
+                  value={inviteCode}
+                  onChange={(event) => setInviteCode(event.target.value)}
+                  placeholder="ABC234"
+                  disabled={busy}
+                />
+              </div>
+              <button className="secondary" type="submit" disabled={busy}>{t.home.letMeIn}</button>
+            </form>
+          </section>
+        </div>
+
+        <div className="home-table" role="group" aria-label={t.home.demoAriaLabel}>
           <div className="home-table-heading">
             <span>{t.home.demoHeading}</span>
             <span>{t.home.demoSusCount}</span>
@@ -314,74 +384,6 @@ export function Home() {
             <span>{t.home.demoFooter}</span>
           </div>
         </div>
-      </section>
-      {session && !sessionLoading && needsTerms && config && (
-        <section className="card play-panel">
-          <h2>{play.terms}</h2>
-          <PlayConsent key={config.termsVersion} version={config.termsVersion} onAccepted={(acceptedTermsVersion) => {
-            setSession((value) => value && { ...value, acceptedTermsVersion });
-          }} />
-        </section>
-      )}
-
-      <div className="home-grid">
-        <section className="card form-card create-room-card">
-          <div className="form-card-heading">
-            <div>
-              <p className="eyebrow">{t.home.createEyebrow}</p>
-              <h2>{t.home.createTitle}</h2>
-            </div>
-            <span className="sticker-badge sticker-badge--mint">{t.home.hostBadge}</span>
-          </div>
-          <form onSubmit={(event) => void handleCreate(event)}>
-            <div className="field-stack">
-              <label className="field-label" htmlFor="home-name">{t.home.yourNickname}</label>
-              <input
-                id="home-name"
-                autoComplete="nickname"
-                maxLength={20}
-                value={name}
-                onChange={(event) => setName(event.target.value)}
-                placeholder={t.home.nicknamePlaceholder}
-                disabled={busy}
-              />
-            </div>
-            <button
-              className="primary full-button"
-              type="submit"
-              disabled={cannotJoin || Boolean(validName(name, t))}
-            >
-              {busy ? t.home.creatingRoom : t.home.createButton}
-            </button>
-          </form>
-        </section>
-
-        <section className="card form-card join-room-card">
-          <div className="form-card-heading">
-            <div>
-              <p className="eyebrow">{t.home.joinEyebrow}</p>
-              <h2>{t.home.joinTitle}</h2>
-            </div>
-            <span className="sticker-badge sticker-badge--cyan">{t.home.sixChars}</span>
-          </div>
-          <p>{t.home.joinCopy}</p>
-          <form className="join-form" onSubmit={handleCodeSubmit}>
-            <div className="field-stack">
-              <label className="field-label" htmlFor="invite-code">{t.home.partyCode}</label>
-              <input
-                id="invite-code"
-                autoCapitalize="characters"
-                autoComplete="off"
-                maxLength={12}
-                value={inviteCode}
-                onChange={(event) => setInviteCode(event.target.value)}
-                placeholder="ABC234"
-                disabled={busy}
-              />
-            </div>
-            <button className="secondary" type="submit" disabled={busy}>{t.home.letMeIn}</button>
-          </form>
-        </section>
       </div>
 
       <section className="card public-section">
@@ -515,7 +517,7 @@ export function JoinPage() {
   };
 
   return (
-    <main className="app-shell narrow-shell">
+    <main className="app-shell narrow-shell entry-shell">
       <Header />
       <section className="card invitation-card">
         <span className="sticker-badge sticker-badge--coral">{t.join.inviteDrop}</span>

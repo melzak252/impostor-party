@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { MAX_PLAYERS, MIN_PLAYERS, type QuestionPair } from "../shared/protocol";
 import { projectParty } from "./view";
-import { PartyError, type DeferredActionRequest, type PartyActionContext } from "./party";
+import { matchesActionStage, PartyError, type DeferredActionRequest, type PartyActionContext } from "./party";
 import type { PartyState, RoundState } from "./model";
 import { questionPairSameAngle } from "./questionMatching";
 import { getBuiltinQuestionPairs, questionPairPool } from "./questions";
@@ -240,6 +240,7 @@ function currentRound(state: PartyState, actorId: string): RoundState {
 
 const ANSWER_REVEAL_STEP_MS = 2_000;
 const AUTO_QUESTION_REVEAL_DELAY_MS = 2_000;
+const SAME_ROOM_QUESTION_REVEAL_DELAY_MS = 2_000;
 
 function usesAutomaticQuestionReveal(state: PartyState): boolean {
   return state.settings.playMode !== "same_room" && state.settings.questionRevealMode === "auto";
@@ -255,6 +256,10 @@ function transitionAfterReady(state: PartyState, round: RoundState, context: Par
   if (!allReady) return;
   if (state.phase === "answering" && !round.participants.every((participant) => Object.hasOwn(round.answers, participant.id))) {
     throw new PartyError("NOT_READY", 409, "Every player must submit an answer before revealing answers.");
+  }
+  if (state.phase === "answers" && state.settings.playMode === "same_room") {
+    round.questionRevealAt ??= context.now + SAME_ROOM_QUESTION_REVEAL_DELAY_MS;
+    return;
   }
 
   round.readyPlayerIds = [];
@@ -288,6 +293,17 @@ function setReady(state: PartyState, actorId: string, ready: boolean, context: P
       round.readyPlayerIds = round.readyPlayerIds.filter((playerId) => playerId !== actorId);
     }
     return;
+  }
+  if (state.settings.playMode === "same_room") {
+    const enteringVoting = state.phase === "question" || state.phase === "voting";
+    if (state.phase === "answers" || enteringVoting) {
+      if (!ready) throw forbidden("You cannot undo sharing or entering voting in Same Room.");
+      if (round.readyPlayerIds.includes(actorId)) return;
+      round.readyPlayerIds.push(actorId);
+      if (enteringVoting) state.phase = "voting";
+      else transitionAfterReady(state, round, context);
+      return;
+    }
   }
   if (state.phase === "answers" && usesAutomaticQuestionReveal(state)) {
     throw forbidden("The question is revealed automatically in this phase.");
@@ -364,6 +380,9 @@ function submitVote(state: PartyState, actorId: string, targetPlayerId: string, 
   if (actorId === round.impostorId) {
     throw forbidden("The impostor does not vote this round.");
   }
+  if (state.settings.playMode === "same_room" && !round.readyPlayerIds.includes(actorId)) {
+    throw new PartyError("NOT_READY", 409, "Continue to voting before casting a vote.");
+  }
   const targetIsCurrentParticipant = round.participants.some((participant) =>
     participant.id === targetPlayerId && state.players.some((player) => player.id === targetPlayerId),
   );
@@ -386,7 +405,7 @@ export function applyGameAction(
   context: PartyActionContext,
 ): void {
   const action = request.action;
-  if (request.expectedPhase !== state.phase || request.roundId !== (state.round?.id ?? null)) {
+  if (!matchesActionStage(state, request)) {
     throw staleAction(state, actorId, context.connectedIds);
   }
   if (!state.players.some((player) => player.id === actorId)) throw forbidden("You are not a member of this party.");
@@ -510,12 +529,12 @@ export function advanceGameDeadline(state: PartyState, context: PartyActionConte
     state.round.questionRevealAt = autoQuestionRevealAt(state, state.round, context.now);
     return true;
   }
-  if (state.phase === "answers" && usesAutomaticQuestionReveal(state)) {
+  if (state.phase === "answers" && (state.settings.playMode === "same_room" || usesAutomaticQuestionReveal(state))) {
     const revealAt = state.round.questionRevealAt;
     if (revealAt === null || context.now < revealAt) return false;
     state.round.readyPlayerIds = [];
     state.round.questionRevealAt = null;
-    state.phase = "voting";
+    state.phase = state.settings.playMode === "same_room" ? "question" : "voting";
     return true;
   }
   if (state.phase === "voting") {

@@ -102,7 +102,6 @@ function AnswerList({
   round,
   selfId,
   hostId,
-  showAnswers = true,
   reveal = false,
   revealedCount = 0,
   revealStepRemainder = 0,
@@ -112,11 +111,12 @@ function AnswerList({
   onVoteSelect,
   impostorId,
   votersByTarget,
+  staticAnswers = false,
+  otherPlayersOnly = false,
 }: {
   round: ActiveRound;
   selfId: string;
   hostId: string;
-  showAnswers?: boolean;
   reveal?: boolean;
   revealedCount?: number;
   revealStepRemainder?: number;
@@ -125,13 +125,16 @@ function AnswerList({
   voteDisabled?: boolean;
   onVoteSelect?: (participantId: string) => void;
   impostorId?: string | null;
+  staticAnswers?: boolean;
   votersByTarget?: ReadonlyMap<string, readonly RoundParticipant[]>;
+  otherPlayersOnly?: boolean;
 }) {
   const [lang] = useLanguage();
   const t = getStrings(lang);
   return (
     <ol className="round-answer-board">
       {round.participants.map((participant, index) => {
+        if (otherPlayersOnly && participant.id === selfId) return null;
         const selected = selectedVote === participant.id;
         const isImpostor = Boolean(impostorId && participant.id === impostorId);
         const voters = votersByTarget?.get(participant.id);
@@ -142,7 +145,7 @@ function AnswerList({
         );
         const faceMood = selected || isImpostor ? "sus" : "default";
         const status = statusForPlayer?.(participant.id);
-        const answer = showAnswers ? round.answers?.[participant.id] ?? t.round.answerUnavailable : null;
+        const answer = round.answers?.[participant.id] ?? t.round.answerUnavailable;
         const answerCard = (
           <>
             <span className="round-answer-player">
@@ -158,9 +161,9 @@ function AnswerList({
               </span>
               {isImpostor && <span className="impostor-badge">{t.round.impostorBadge}</span>}
             </span>
-            {answer !== null && (votersByTarget ? (
+            {staticAnswers || otherPlayersOnly || votersByTarget ? (
               <span className="round-answer-value"><span className="round-answer-value-text">{answer}</span></span>
-            ) : <FittedAnswerText text={answer} />)}
+            ) : <FittedAnswerText text={answer} />}
             {status && <span className="round-answer-status">{status}</span>}
           </>
         );
@@ -190,7 +193,7 @@ function AnswerList({
                   <span>{t.round.flipsIn(flipCountdown)}</span>
                 </div>
                 <div className="round-answer-face round-answer-front" aria-hidden={!isRevealed}>
-                  {answerCard}
+                  {(!staticAnswers || isRevealed) && answerCard}
                 </div>
               </div>
             ) : onVoteSelect ? (
@@ -300,28 +303,42 @@ function QuestionCard({
   );
 }
 
-function OwnAnswerCard({ answer }: { answer: string | null }) {
+function OwnAnswerCard({
+  answer,
+  shown,
+  actionLabel,
+  canMarkReady,
+  onReady,
+}: {
+  answer: string | null;
+  shown: boolean;
+  actionLabel: string;
+  canMarkReady: boolean;
+  onReady: () => void;
+}) {
   const [lang] = useLanguage();
   const t = getStrings(lang);
-  const [shown, setShown] = useState(false);
 
   return (
-    <section className="card same-room-answer-card" aria-labelledby="own-answer-title">
-      <h2 id="own-answer-title">{t.round.yourAnswer}</h2>
-      <p className="same-room-answer-guide">{t.round.sameRoomAnswerGuide}</p>
-      <button
-        className="primary same-room-answer-toggle"
-        type="button"
-        aria-expanded={shown}
-        aria-controls="own-answer-value"
-        onClick={() => setShown((value) => !value)}
-      >
-        {shown ? t.round.hideMyAnswer : t.round.showMyAnswer}
-      </button>
-      <p className="same-room-answer-value" id="own-answer-value" hidden={!shown}>
-        {shown ? answer ?? t.round.answerUnavailable : null}
-      </p>
-    </section>
+    <button
+      className="same-room-answer-card"
+      type="button"
+      aria-label={actionLabel}
+      aria-describedby={shown ? "own-answer-value" : undefined}
+      aria-disabled={!canMarkReady}
+      onClick={() => {
+        if (canMarkReady) onReady();
+      }}
+    >
+      <span className={`round-question-flip${shown ? " is-revealed" : ""}`}>
+        <span className="round-question-face round-question-back" aria-hidden="true">
+          <span className="round-question-mark">?</span>
+        </span>
+        <span className="round-question-face round-question-front same-room-answer-value" id="own-answer-value">
+          {shown ? answer ?? t.round.answerUnavailable : null}
+        </span>
+      </span>
+    </button>
   );
 }
 
@@ -333,6 +350,7 @@ export function Round({
   onLeave,
   onBlocked,
   canPostContent = true,
+  handset = false,
 }: {
   snapshot: PartySnapshot;
   connected: boolean;
@@ -341,6 +359,7 @@ export function Round({
   onLeave(): void;
   onBlocked?(): void;
   canPostContent?: boolean;
+  handset?: boolean;
 }) {
   const [lang] = useLanguage();
   const t = getStrings(lang);
@@ -378,6 +397,8 @@ export function Round({
 
   const meIsReady = snapshot.players.find((player) => player.id === snapshot.selfId)?.isReady ?? false;
   const autoSubmittedRoundRef = useRef<string | null>(null);
+  const compactResults = snapshot.phase === "results" && handset;
+  const ResultPanel = compactResults ? "details" : "section";
 
   useEffect(() => {
     if (!round || snapshot.phase !== "results") {
@@ -565,7 +586,11 @@ export function Round({
     snapshot.phase === "results"
       ? Object.keys(round.votes ?? {}).length
       : roster.filter((participant) => playerById.get(participant.id)?.hasVoted).length;
-  const sharingInPerson = sameRoom && snapshot.phase === "answers";
+  const sameRoomVoting = sameRoom && snapshot.phase === "voting" && Boolean(me?.isReady);
+  const sharingInPerson = sameRoom && (
+    snapshot.phase === "answers" || snapshot.phase === "question" || (snapshot.phase === "voting" && !sameRoomVoting)
+  );
+  const sharedQuestionRevealed = snapshot.phase !== "answers";
   const isReady = me?.isReady ?? false;
   const answerSeconds =
     round.answerDeadlineAt === null || round.answerDeadlineAt === undefined
@@ -617,8 +642,13 @@ export function Round({
     void sendAction(snapshot.code, { type: "save_draft", answer: trimmed }, "answering", round.id).catch(() => {});
   }, [answerDraft, answerSeconds, canPostContent, connected, meIsReady, round?.id, snapshot.code, snapshot.phase]);
 
-  const progressLabel =
-    snapshot.phase === "answering"
+  const progressLabel = sharingInPerson
+    ? sharedQuestionRevealed
+      ? t.round.tapToEnterVoting
+      : round.questionRevealAt !== null
+        ? t.round.flippingNow
+        : t.round.flippedProgress(readyCount, roster.length)
+    : snapshot.phase === "answering"
       ? answerSeconds !== null
         ? `${t.round.lockedInProgress(answeredCount, roster.length)} · ${t.round.answerTimerLeft(answerSeconds)}`
         : t.round.lockedInProgress(answeredCount, roster.length)
@@ -633,8 +663,6 @@ export function Round({
           : voteSeconds !== null && voteSeconds > 0
             ? t.round.votesLockIn(voteSeconds)
             : t.round.votedProgress(votedCount, totalVoters);
-  const readinessLabel = sharingInPerson ? t.round.readyToVote : t.round.revealQuestion;
-
   const lastQuestionCueRef = useRef<string | null>(null);
   useEffect(() => {
     if (!round || (snapshot.phase !== "question" && snapshot.phase !== "voting") || !mayPlaySharedAudio) return;
@@ -680,17 +708,25 @@ export function Round({
     </button>
   );
 
-  const isBoardPhase =
-    (snapshot.phase === "answers" && !sameRoom) ||
-    snapshot.phase === "question" ||
-    snapshot.phase === "voting" ||
-    snapshot.phase === "results";
+  const isBoardPhase = snapshot.phase === "results" || sameRoomVoting || (!sameRoom && (
+    snapshot.phase === "answers" || snapshot.phase === "question" || snapshot.phase === "voting"
+  ));
+  const compactOnlineBoard = handset && !sameRoom && isBoardPhase && snapshot.phase !== "results";
+  const onlineReadyButton = snapshot.phase === "answers" && !sameRoom && !autoQuestionReveal && (
+    <button
+      className={isReady ? "secondary" : "primary"}
+      type="button"
+      disabled={!connected || busy || answerReveal.count < roster.length}
+      onClick={toggleReady}
+    >
+      {isReady ? t.round.notReady : t.round.revealQuestion}
+    </button>
+  );
 
   const revealCount = snapshot.phase === "answers"
     ? answerReveal.roundId === round.id ? answerReveal.count : 0
     : roster.length;
-  const answersVisible = isBoardPhase && (!sameRoom || snapshot.phase === "results");
-  const canReportAnswer = config?.edition === "play" && answersVisible
+  const canReportAnswer = config?.edition === "play" && isBoardPhase
     ? (playerId: string) => Boolean(round.answers?.[playerId]) &&
       roster.some(({ id }, index) => id === playerId && index < revealCount)
     : undefined;
@@ -720,7 +756,9 @@ export function Round({
     return maxVotes > 0 && (totals.get(impostor.id) ?? 0) === maxVotes;
   })();
 
-  const phaseName = sharingInPerson ? t.round.sameRoomShareAnswers : t.round.phases[snapshot.phase];
+  const phaseName = sharingInPerson
+    ? sharedQuestionRevealed ? t.round.theRealQuestion : t.round.sameRoomShareAnswers
+    : t.round.phases[snapshot.phase];
   const boardEyebrow =
     snapshot.phase === "answers"
       ? t.round.eyebrowAnswers
@@ -743,13 +781,13 @@ export function Round({
       : null;
 
   return (
-    <div className={`round-stage round-stage-${snapshot.phase}${sharingInPerson ? " round-stage-same-room-answers" : ""}`}>
+    <div className={`round-stage round-stage-${snapshot.phase}${sharingInPerson ? " round-stage-same-room-share" : sameRoomVoting ? " round-stage-same-room-voting" : ""}${compactResults ? " is-compact-results" : ""}${compactOnlineBoard ? " round-stage-online-handset" : ""}`}>
       <section className="card round-heading-card">
         <div>
           <p className="eyebrow">
             {t.round.roundLabel(round.matchRound, phaseName)} ({round.matchRound}/{round.totalRounds})
           </p>
-          <h2>{phaseName}</h2>
+          {!sameRoomVoting && <h2>{phaseName}</h2>}
         </div>
         {snapshot.phase !== "results" && (
           <span className={`count-badge${answerTimeUrgent || voteSeconds !== null ? " is-urgent" : ""}`} aria-live="polite">
@@ -887,11 +925,24 @@ export function Round({
         </p>
       )}
 
-      {sharingInPerson && <OwnAnswerCard key={`${snapshot.code}:${round.id}`} answer={round.myAnswer} />}
+      {sharingInPerson && (
+        <div className="same-room-card-pair" key={`${snapshot.code}:${round.id}`}>
+          <QuestionCard round={round} revealed={sharedQuestionRevealed} />
+          <OwnAnswerCard
+            answer={round.myAnswer}
+            shown={sharedQuestionRevealed || isReady}
+            actionLabel={sharedQuestionRevealed ? t.round.readyToVote : isReady
+              ? progressLabel
+              : t.round.showMyAnswer}
+            canMarkReady={connected && !busy && (sharedQuestionRevealed || !isReady)}
+            onReady={() => void act({ type: "set_ready", ready: true })}
+          />
+        </div>
+      )}
 
       {isBoardPhase && (
         <div className="round-board-layout">
-          <div className="round-question-column">
+          {!sameRoomVoting && <div className="round-question-column">
             {snapshot.phase === "results" && (
               <div className="round-impostor-banner" role="status">
                 {impostor && (
@@ -943,6 +994,7 @@ export function Round({
                 }
               />
             )}
+            {compactOnlineBoard && onlineReadyButton && <div className="handset-round-ready">{onlineReadyButton}</div>}
 
             {snapshot.phase === "results" && (() => {
               const settled = resultsSettledRoundId === round.id;
@@ -957,8 +1009,13 @@ export function Round({
               const prevRankById = new Map(prevSorted.map((entry, rank) => [entry.participant.id, rank]));
               const activeRows = settled ? nextSorted : prevSorted;
               return (
-                <section className={`card round-leaderboard-card${settled ? " is-settled" : ""}`} aria-label={t.round.leaderboard}>
-                  <p className="eyebrow">{t.round.leaderboard}</p>
+                <ResultPanel
+                  className={`card round-leaderboard-card${settled ? " is-settled" : ""}`}
+                  aria-label={compactResults ? undefined : t.round.leaderboard}
+                >
+                  {compactResults
+                    ? <summary className="round-result-detail-summary">{t.round.leaderboard}</summary>
+                    : <p className="eyebrow">{t.round.leaderboard}</p>}
                   <ol className="round-leaderboard-list">
                     {activeRows.map((entry, newRank) => {
                       const prevRank = prevRankById.get(entry.participant.id) ?? newRank;
@@ -986,19 +1043,26 @@ export function Round({
                       );
                     })}
                   </ol>
-                </section>
+                </ResultPanel>
               );
             })()}
 
-          </div>
+          </div>}
 
-          <section className="card round-answer-section" aria-labelledby="round-board-title">
-            <div className="section-heading">
-              <div>
-                <p className="eyebrow">{boardEyebrow}</p>
-                <h2 id="round-board-title">{boardTitle}</h2>
+          <ResultPanel className="card round-answer-section" aria-labelledby={compactResults ? undefined : "round-board-title"}>
+            {compactResults ? (
+              <summary className="round-result-detail-summary">{boardTitle}</summary>
+            ) : (
+              <div className="section-heading">
+                <div>
+                  {!sameRoomVoting && <p className="eyebrow">{boardEyebrow}</p>}
+                  <h2 id="round-board-title">{boardTitle}</h2>
+                </div>
               </div>
-            </div>
+            )}
+            {sameRoomVoting && round.normalQuestion && (
+              <p className="same-room-ballot-context selectable-question">{round.normalQuestion}</p>
+            )}
             {snapshot.phase === "voting" && (
               <p className="muted small-copy">
                 {round.canVote
@@ -1006,11 +1070,15 @@ export function Round({
                   : t.round.impostorCantVote}
               </p>
             )}
+            {handset && snapshot.phase === "voting" && (
+              <p className="handset-own-answer">
+                <strong>{t.round.yourAnswer}:</strong> {round.myAnswer ?? t.round.answerUnavailable}
+              </p>
+            )}
             <AnswerList
               round={round}
               selfId={snapshot.selfId}
               hostId={snapshot.hostId}
-              showAnswers={answersVisible}
               reveal={snapshot.phase === "answers"}
               revealedCount={revealCount}
               revealStepRemainder={
@@ -1031,8 +1099,10 @@ export function Round({
               }
               impostorId={snapshot.phase === "results" ? round.impostorId : undefined}
               votersByTarget={votersByTarget}
+              otherPlayersOnly={sameRoomVoting || (compactOnlineBoard && snapshot.phase === "voting")}
+              staticAnswers={compactOnlineBoard}
             />
-          </section>
+          </ResultPanel>
         </div>
       )}
 
@@ -1073,16 +1143,7 @@ export function Round({
               : t.round.rerollVote(round.rerollVotes, round.rerollThreshold)}
           </button>
         )}
-        {snapshot.phase === "answers" && !autoQuestionReveal && (
-          <button
-            className={isReady ? "secondary" : "primary"}
-            type="button"
-            disabled={!connected || busy || (!sameRoom && answerReveal.count < roster.length)}
-            onClick={toggleReady}
-          >
-            {isReady ? t.round.notReady : readinessLabel}
-          </button>
-        )}
+        {!compactOnlineBoard && onlineReadyButton}
         {snapshot.phase === "results" && snapshot.selfId === snapshot.hostId && (
           <button
             className={round.matchRound >= round.totalRounds ? "primary" : "secondary"}

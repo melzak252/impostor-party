@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import type { ColorId, PartySettings, PartySnapshot, PlayerSnapshot } from "../shared/protocol";
 import { COLOR_PALETTE, MAX_PLAYERS, MIN_PLAYERS } from "../shared/protocol";
@@ -106,12 +106,14 @@ function RemovedMessage({ reason }: { reason: "left" | "kicked" | "expired" }) {
   );
 }
 
-function ConnectionStatus({ connected, removed }: { connected: boolean; removed: boolean }) {
+function ConnectionStatus({ connected, removed, compact = false }: { connected: boolean; removed: boolean; compact?: boolean }) {
   const [lang] = useLanguage();
   const t = getStrings(lang);
   if (removed) return <span className="status-pill offline">{t.lobby.seatRemoved}</span>;
   return connected
-    ? <span className="status-pill online">{t.lobby.liveAtTable}</span>
+    ? <span className={`status-pill online${compact ? " handset-status-dot" : ""}`}>
+        <span className={compact ? "sr-only" : undefined}>{t.lobby.liveAtTable}</span>
+      </span>
     : <span className="status-pill offline">{t.lobby.reconnectingShort}</span>;
 }
 
@@ -276,24 +278,26 @@ function PlayerTiles({
                   {COLOR_PALETTE.map((color) => {
                     const isSelected = color.id === player.colorId;
                     const isOccupied = occupied.has(color.id) && !isSelected;
+                    const colorName = t.lobby.colorNames[color.id];
                     return (
                       <button
                         key={color.id}
                         className={`color-swatch${isSelected ? " selected" : ""}${isOccupied ? " occupied" : ""}`}
                         type="button"
                         style={{ "--swatch": color.swatch } as CSSProperties}
-                        aria-label={`${color.name}${isSelected ? `, ${t.lobby.selected}` : isOccupied ? `, ${t.lobby.occupied}` : ""}`}
+                        aria-label={`${colorName}${isSelected ? `, ${t.lobby.selected}` : isOccupied ? `, ${t.lobby.occupied}` : ""}`}
+                        title={colorName}
                         aria-pressed={isSelected}
                         disabled={!connected || busy || isOccupied || isSelected}
                         onClick={() => onColor(color.id)}
                       >
-                        <span className="sr-only">{color.name}{isOccupied ? ` ${t.lobby.occupied}` : ""}</span>
+                        <span className="sr-only">{colorName}{isOccupied ? ` ${t.lobby.occupied}` : ""}</span>
                       </button>
                     );
                   })}
                 </div>
                 <span className="muted small-copy">
-                  {t.lobby.selectedColour(COLOR_PALETTE.find((color) => color.id === player.colorId)?.name ?? player.colorId)}
+                  {t.lobby.selectedColour(t.lobby.colorNames[player.colorId])}
                 </span>
               </div>
             )}
@@ -813,10 +817,72 @@ function LobbyView({
   };
 
   const roundInProgress = snapshot.phase !== "lobby";
+  const [handset, setHandset] = useState(false);
+  useLayoutEffect(() => {
+    const viewport = window.matchMedia("(max-width: 720px), (max-width: 980px) and (max-height: 540px)");
+    const update = () => setHandset(viewport.matches);
+    update();
+    viewport.addEventListener("change", update);
+    return () => viewport.removeEventListener("change", update);
+  }, []);
+
+  const lobbySettings = !roundInProgress && (
+    <SettingsPanel
+      settings={snapshot.settings}
+      isHost={isHost}
+      connected={connected}
+      busy={busy}
+      onChange={updateSettings}
+    />
+  );
+  const lobbyActions = !roundInProgress && (
+    <div className="lobby-actions">
+      {config?.edition === "web" && isLocalDev && isHost && snapshot.players.length < 4 && (
+        <button className="secondary" type="button" disabled={!connected || busy || spawningBots} onClick={() => void spawnTestBots()}>
+          {spawningBots ? "Spawning..." : "+3 test bots"}
+        </button>
+      )}
+      {isHost && (
+        <button
+          className="primary"
+          type="button"
+          disabled={!connected || busy || Boolean(capacityReason)}
+          aria-describedby={capacityReason ? "lobby-capacity-reason" : undefined}
+          onClick={startRound}
+        >
+          {t.lobby.startRound}
+        </button>
+      )}
+      <button className="secondary" type="button" disabled={!connected || busy} onClick={() => void leave()}>
+        {t.common.leaveParty}
+      </button>
+      {handset && capacityReason && (isHost || snapshot.players.length > MAX_PLAYERS) && (
+        <p className="small-copy handset-capacity" id="lobby-capacity-reason">{capacityReason}</p>
+      )}
+    </div>
+  );
 
   return (
-    <main className={`app-shell party-shell ${roundInProgress ? "round-app-shell" : "lobby-app-shell"}`}>
-      {roundInProgress ? (
+    <main className={`app-shell party-shell ${roundInProgress ? "round-app-shell" : "lobby-app-shell"}${handset ? " handset-party-shell" : ""}`}>
+      {handset ? (
+        <header className="round-party-bar handset-party-bar">
+          <Link to="/" className="brand" aria-label={t.common.home}>
+            <span className="brand-mark" aria-hidden="true" />
+          </Link>
+          <ConnectionStatus connected={connected} removed={Boolean(removedReason)} compact />
+          <details className="handset-party-menu">
+            <summary aria-label={t.lobby.settings}>
+              <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+                <path d="M3 5h14M3 10h14M3 15h14" />
+              </svg>
+            </summary>
+            <div className="handset-party-menu-panel">
+              <AudioControls />
+              <LanguageSelect />
+            </div>
+          </details>
+        </header>
+      ) : roundInProgress ? (
         <header className="round-party-bar">
           <Link to="/" className="brand">
             <span className="brand-mark" aria-hidden="true" />
@@ -828,9 +894,9 @@ function LobbyView({
             <ConnectionStatus connected={connected} removed={Boolean(removedReason)} />
           </div>
         </header>
-      ) : (
+      ) : <TopBar showMusic />}
+      {!roundInProgress && (
         <>
-          <TopBar showMusic />
           <section className="party-heading">
             <div>
               <p className="eyebrow">{snapshot.settings.visibility === "private" ? t.lobby.privateRoom : t.lobby.publicRoom}</p>
@@ -847,7 +913,7 @@ function LobbyView({
                 >
                   <input
                     autoFocus
-                    aria-label="Room name"
+                    aria-label={t.lobby.roomName}
                     maxLength={32}
                     value={draftTitle}
                     onChange={(event) => setDraftTitle(event.target.value)}
@@ -855,7 +921,7 @@ function LobbyView({
                     disabled={!connected || busy || !canPostContent}
                   />
                   <button type="submit" className="primary" disabled={!connected || busy || !canPostContent}>
-                    Save
+                    {t.lobby.saveRoomName}
                   </button>
                   <button
                     type="button"
@@ -865,7 +931,7 @@ function LobbyView({
                       setEditingTitle(false);
                     }}
                   >
-                    Cancel
+                    {t.lobby.cancelRoomName}
                   </button>
                 </form>
               ) : (
@@ -875,7 +941,7 @@ function LobbyView({
                     <button
                       type="button"
                       className="party-title-edit-btn"
-                      aria-label="Edit room name"
+                      aria-label={t.lobby.editRoomName}
                       disabled={!connected || busy || !canPostContent}
                       onClick={() => {
                         setDraftTitle(snapshot.roomName ?? "");
@@ -893,7 +959,7 @@ function LobbyView({
             </div>
             <div className="party-heading-actions">
               <InviteLink code={snapshot.code} />
-              <ConnectionStatus connected={connected} removed={Boolean(removedReason)} />
+              {!handset && <ConnectionStatus connected={connected} removed={Boolean(removedReason)} />}
             </div>
           </section>
         </>
@@ -941,10 +1007,11 @@ function LobbyView({
       )}
 
       {roundInProgress ? (
-        <Round snapshot={snapshot} connected={connected} busy={busy} act={act} canPostContent={canPostContent}
+        <Round snapshot={snapshot} connected={connected} busy={busy} act={act} canPostContent={canPostContent} handset={handset}
           onLeave={() => void leave()} onBlocked={() => navigate("/", { replace: true })} />
       ) : (
         <div className="lobby-layout">
+          {handset && lobbyActions}
           <section className="card roster-card">
             <div className="section-heading">
               <div>
@@ -968,7 +1035,7 @@ function LobbyView({
             <p className="muted small-copy">
               {t.lobby.offlineGraceNote}
             </p>
-            {capacityReason && (isHost || snapshot.players.length > MAX_PLAYERS) && (
+            {!handset && capacityReason && (isHost || snapshot.players.length > MAX_PLAYERS) && (
               <p className="muted small-copy" id="lobby-capacity-reason">{capacityReason}</p>
             )}
             {config?.edition === "play" && (
@@ -977,39 +1044,13 @@ function LobbyView({
           </section>
 
           <aside className="lobby-sidebar">
-            <SettingsPanel
-              settings={snapshot.settings}
-              isHost={isHost}
-              connected={connected}
-              busy={busy}
-              onChange={updateSettings}
-            />
-            <div className="lobby-actions">
-              {config?.edition === "web" && isLocalDev && isHost && snapshot.players.length < 4 && (
-                <button
-                  className="secondary"
-                  type="button"
-                  disabled={!connected || busy || spawningBots}
-                  onClick={() => void spawnTestBots()}
-                >
-                  {spawningBots ? "Spawning..." : "+3 test bots"}
-                </button>
-              )}
-              {isHost && (
-                <button
-                  className="primary"
-                  type="button"
-                  disabled={!connected || busy || Boolean(capacityReason)}
-                  aria-describedby={capacityReason ? "lobby-capacity-reason" : undefined}
-                  onClick={startRound}
-                >
-                  {t.lobby.startRound}
-                </button>
-              )}
-              <button className="secondary" type="button" disabled={!connected || busy} onClick={() => void leave()}>
-                {t.common.leaveParty}
-              </button>
-            </div>
+            {handset ? (
+              <details className="handset-lobby-settings">
+                <summary>{t.lobby.settings}</summary>
+                {lobbySettings}
+              </details>
+            ) : lobbySettings}
+            {!handset && lobbyActions}
           </aside>
         </div>
       )}

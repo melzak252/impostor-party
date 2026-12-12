@@ -134,7 +134,7 @@ const round: NonNullable<PartySnapshot["round"]> = {
   myNextRoundVote: true,
 };
 
-function renderRound(phase: PartySnapshot["phase"], currentRound = round, playMode?: "same_room") {
+function renderRound(phase: PartySnapshot["phase"], currentRound = round, playMode?: "same_room", selfReady = true, handset = false) {
   return renderToStaticMarkup(createElement(Round, {
     snapshot: {
       code: "ABC234",
@@ -147,7 +147,7 @@ function renderRound(phase: PartySnapshot["phase"], currentRound = round, playMo
         ...participant,
         connected: participant.id !== "offline",
         hasAnswered: true,
-        isReady: true,
+        isReady: participant.id !== "host" || selfReady,
         hasVoted: true,
         score: 0,
       })),
@@ -155,6 +155,7 @@ function renderRound(phase: PartySnapshot["phase"], currentRound = round, playMo
       notice: null,
     },
     connected: true,
+    handset,
     busy: false,
     act: async () => null,
     onLeave: () => {},
@@ -167,10 +168,61 @@ test("the answers board keeps the normal and impostor prompts private before the
   expect(html).not.toContain(round.impostorQuestion!);
 });
 
-test("same-room voting does not render answers before results", () => {
-  const currentRound = { ...round, answers: { other: "Unrevealed garden gate answer" } };
-  expect(renderRound("voting", currentRound, "same_room")).not.toContain("Unrevealed garden gate answer");
-  expect(renderRound("results", currentRound, "same_room")).toContain("Unrevealed garden gate answer");
+test("same-room shows only your own card until you enter the ballot", () => {
+  const ownAnswer = "My submitted garden gate answer";
+  const otherAnswer = "Unrevealed garden gate answer";
+  const currentRound = { ...round, myAnswer: ownAnswer, answers: { other: otherAnswer } };
+  const sharing = renderRound("answers", currentRound, "same_room", false);
+  const card = sharing.match(/<button\b[^>]*aria-label="Show my answer"[^>]*>[\s\S]*?<\/button>/)?.[0];
+  expect(card?.replace(/<[^>]*>/g, "")).toBe("?");
+  expect(sharing).toContain('aria-label="The shared question"');
+  expect(sharing).not.toContain(round.normalQuestion!);
+  expect(sharing).not.toContain('aria-label="Ready to vote"');
+  expect(sharing).not.toContain(ownAnswer);
+  expect(sharing).not.toContain(otherAnswer);
+  const flipped = renderRound("answers", currentRound, "same_room");
+  expect(flipped).toContain(ownAnswer);
+  expect(flipped).not.toContain(round.normalQuestion!);
+
+  const revealing = renderRound("answers", { ...currentRound, questionRevealAt: 5_000 }, "same_room");
+  expect(revealing).toContain(">Flipping the real question now…<");
+  expect(revealing).toContain(ownAnswer);
+  expect(revealing).not.toContain(round.normalQuestion!);
+  expect(revealing).not.toContain('aria-label="Ready to vote"');
+
+  for (const phase of ["question", "voting"] as const) {
+    const waiting = renderRound(phase, currentRound, "same_room", false);
+    expect(waiting).toContain('aria-label="Ready to vote"');
+    expect(waiting).toContain(round.normalQuestion!);
+    expect(waiting).toContain(ownAnswer);
+    expect(waiting).not.toContain(otherAnswer);
+  }
+
+  const voting = renderRound("voting", currentRound, "same_room");
+  expect(voting).toContain(otherAnswer);
+  expect(voting).not.toContain(ownAnswer);
+  expect(voting.match(/<button\b[^>]*aria-pressed=/g)).toHaveLength(participants.length - 1);
+  const impostor = renderRound("voting", { ...currentRound, canVote: false }, "same_room");
+  expect(impostor).toContain(otherAnswer);
+  expect(impostor).not.toContain("aria-pressed");
+  expect(renderRound("results", currentRound, "same_room")).toContain(otherAnswer);
+});
+
+test("mobile ballots show your answer as reference, never as a vote target", () => {
+  const ownAnswer = "My own remembered answer";
+  const otherAnswer = "Someone else's answer";
+  const currentRound = { ...round, myAnswer: ownAnswer, answers: { host: ownAnswer, other: otherAnswer } };
+  for (const mode of [undefined, "same_room"] as const) {
+    const html = renderRound("voting", currentRound, mode, true, true);
+    expect(html).toContain(`<strong>Your answer:</strong> ${ownAnswer}`);
+    expect(html).toContain(otherAnswer.replace("'", "&#x27;"));
+    const buttons = html.match(/<button\b[^>]*>[\s\S]*?<\/button>/g) ?? [];
+    expect(buttons.some((button) => button.includes(ownAnswer))).toBe(false);
+    expect(buttons.filter((button) => button.includes("aria-pressed"))).toHaveLength(participants.length - 1);
+  }
+  const beforeEntry = renderRound("voting", currentRound, "same_room", false, true);
+  expect(beforeEntry).not.toContain("<strong>Your answer:</strong>");
+  expect(beforeEntry).not.toContain(otherAnswer.replace("'", "&#x27;"));
 });
 
 test("results reveal both prompts and keep next-round voting available with an offline seat", () => {

@@ -1,3 +1,4 @@
+import { useEffect } from "react";
 import { BrowserRouter, Link, Outlet, Route, Routes } from "react-router";
 import { APP_VERSION } from "../shared/protocol";
 import { Home, JoinPage } from "./Home";
@@ -9,6 +10,15 @@ import { PrivacyPage, TermsPage } from "./Legal";
 import { PracticePage, SupportPage } from "./Practice";
 import { ReportModeration } from "./ReportModeration";
 import { AudioPlaybackLifecycle } from "./AudioControls";
+import { useLanguage } from "./i18n";
+
+function DocumentLanguage() {
+  const [language] = useLanguage();
+  useEffect(() => {
+    document.documentElement.lang = language;
+  }, [language]);
+  return null;
+}
 
 function NotFound() {
   return (
@@ -24,6 +34,7 @@ function NotFound() {
 export default function App() {
   return (
     <BrowserRouter>
+      <DocumentLanguage />
       <AudioPlaybackLifecycle />
       <Routes>
         <Route path="/practice" element={<PracticePage />} />

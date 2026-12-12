@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { MAX_PLAYERS, MIN_PLAYERS } from "../shared/protocol";
+import { MAX_PLAYERS, MIN_PLAYERS, type ColorId } from "../shared/protocol";
 
 export type SupportedLanguage = "en" | "pl" | "es" | "de" | "fr";
 
@@ -245,6 +245,10 @@ export interface TranslationStrings {
     liveAtTable: string;
     reconnectingShort: string;
     roomCode: string;
+    roomName: string;
+    editRoomName: string;
+    saveRoomName: string;
+    cancelRoomName: string;
     hideCode: string;
     showCode: string;
     copied: string;
@@ -258,6 +262,7 @@ export interface TranslationStrings {
     pickYourVibe: string;
     chooseYourColour: string;
     selectedColour: (name: string) => string;
+    colorNames: Record<ColorId, string>;
     occupied: string;
     selected: string;
     squadMember: string;
@@ -363,6 +368,8 @@ export interface TranslationStrings {
     lockedInProgress: (done: number, total: number) => string;
     questionInProgress: (seconds: number) => string;
     readyProgress: (done: number, total: number) => string;
+    flippedProgress: (done: number, total: number) => string;
+    tapToEnterVoting: string;
     votedProgress: (done: number, total: number) => string;
     revealQuestion: string;
     readyToVote: string;
@@ -383,9 +390,7 @@ export interface TranslationStrings {
     shufflingCard: string;
     yourAnswer: string;
     sameRoomShareAnswers: string;
-    sameRoomAnswerGuide: string;
     showMyAnswer: string;
-    hideMyAnswer: string;
     sameRoomVotingInstruction: string;
     answerPlaceholder: string;
     answerHelp: string;
@@ -596,6 +601,10 @@ const en: TranslationStrings = {
     liveAtTable: "Live at the table",
     reconnectingShort: "Reconnecting · actions paused",
     roomCode: "Room code",
+    roomName: "Room name",
+    editRoomName: "Edit room name",
+    saveRoomName: "Save",
+    cancelRoomName: "Cancel",
     hideCode: "Hide code",
     showCode: "Show code",
     copied: "Copied!",
@@ -609,6 +618,7 @@ const en: TranslationStrings = {
     pickYourVibe: "Pick your vibe",
     chooseYourColour: "Choose your colour",
     selectedColour: (name) => `Selected: ${name}`,
+    colorNames: { coral: "Coral", amber: "Amber", mint: "Mint", cyan: "Cyan", blue: "Blue", violet: "Violet", rose: "Rose", lime: "Lime" },
     occupied: "occupied",
     selected: "selected",
     squadMember: "Squad member",
@@ -726,6 +736,8 @@ const en: TranslationStrings = {
     lockedInProgress: (done, total) => `${done}/${total} locked in`,
     questionInProgress: (seconds) => `Question in ${seconds}s`,
     readyProgress: (done, total) => `${done}/${total} ready`,
+    flippedProgress: (done, total) => `${done}/${total} flipped`,
+    tapToEnterVoting: "Tap your answer to vote",
     votedProgress: (done, total) => `${done}/${total} voted`,
     revealQuestion: "Reveal question",
     readyToVote: "Ready to vote",
@@ -746,10 +758,8 @@ const en: TranslationStrings = {
     shufflingCard: "Shuffling your secret card…",
     yourAnswer: "Your answer",
     sameRoomShareAnswers: "Share answers",
-    sameRoomAnswerGuide: "Show or read your answer to the group. When you’re done talking, tap Ready to vote. The game waits for everyone.",
     showMyAnswer: "Show my answer",
-    hideMyAnswer: "Hide my answer",
-    sameRoomVotingInstruction: "Think back to the answers you heard. Pick the player you think had a different prompt.",
+    sameRoomVotingInstruction: "Tap another player’s card to vote for them.",
     answerPlaceholder: "Write a short, believable answer...",
     answerHelp: "Keep it short. Reloading only keeps a submitted answer.",
     answerLocked: "Answer locked!",
@@ -790,7 +800,7 @@ const en: TranslationStrings = {
     flippingCardOf: (current, total) => `Flipping card ${current} of ${total}…`,
     readyForRealQ: "Ready for the real question",
     oneCardPerSec: "1 card / 2 sec",
-    votingInstruction: "Pick the player you think had the fake prompt, then lock in your vote.",
+    votingInstruction: "Tap the card of the player you suspect to vote for them.",
     rerollVote: (votes, needed) => `Reroll question (${votes}/${needed})`,
     rerollVoted: (votes, needed) => `Reroll voted (${votes}/${needed})`,
     nextRoundVote: "Vote for next round",
@@ -960,6 +970,10 @@ const pl: TranslationStrings = {
     liveAtTable: "Przy stole",
     reconnectingShort: "Łączenie · akcje wstrzymane",
     roomCode: "Kod pokoju",
+    roomName: "Nazwa pokoju",
+    editRoomName: "Zmień nazwę pokoju",
+    saveRoomName: "Zapisz",
+    cancelRoomName: "Anuluj",
     hideCode: "Ukryj kod",
     showCode: "Pokaż kod",
     copied: "Skopiowano!",
@@ -973,6 +987,7 @@ const pl: TranslationStrings = {
     pickYourVibe: "Wybierz kolor",
     chooseYourColour: "Wybierz swój kolor",
     selectedColour: (name) => `Wybrano: ${name}`,
+    colorNames: { coral: "Koralowy", amber: "Bursztynowy", mint: "Miętowy", cyan: "Turkusowy", blue: "Niebieski", violet: "Fioletowy", rose: "Różowy", lime: "Limonkowy" },
     occupied: "zajęty",
     selected: "wybrany",
     squadMember: "Członek ekipy",
@@ -1090,6 +1105,8 @@ const pl: TranslationStrings = {
     lockedInProgress: (done, total) => `${done}/${total} gotowych`,
     questionInProgress: (seconds) => `Pytanie za ${seconds}s`,
     readyProgress: (done, total) => `${done}/${total} gotowych`,
+    flippedProgress: (done, total) => `${done}/${total} odkrytych`,
+    tapToEnterVoting: "Dotknij odpowiedzi, aby przejść do głosowania",
     votedProgress: (done, total) => `${done}/${total} zagłosowało`,
     revealQuestion: "Odkryj pytanie",
     readyToVote: "Gotów do głosowania",
@@ -1110,10 +1127,8 @@ const pl: TranslationStrings = {
     shufflingCard: "Tasowanie Twojej tajnej karty…",
     yourAnswer: "Twoja odpowiedź",
     sameRoomShareAnswers: "Podzielcie się odpowiedziami",
-    sameRoomAnswerGuide: "Pokaż lub przeczytaj swoją odpowiedź pozostałym. Po rozmowie wybierz „Gotów do głosowania”. Gra poczeka na wszystkich.",
     showMyAnswer: "Pokaż moją odpowiedź",
-    hideMyAnswer: "Ukryj moją odpowiedź",
-    sameRoomVotingInstruction: "Przypomnij sobie odpowiedzi pozostałych. Wybierz osobę, która Twoim zdaniem dostała inne pytanie.",
+    sameRoomVotingInstruction: "Dotknij karty innego gracza, aby na niego zagłosować.",
     answerPlaceholder: "Wpisz krótką, wiarygodną odpowiedź...",
     answerHelp: "Jedno zwięzłe zdanie. Odświeżenie zachowuje tylko wysłaną odpowiedź.",
     answerLocked: "Odpowiedź wysłana!",
@@ -1153,7 +1168,7 @@ const pl: TranslationStrings = {
     flippingCardOf: (current, total) => `Odkrywanie karty ${current} z ${total}…`,
     readyForRealQ: "Gotowi na prawdziwe pytanie",
     oneCardPerSec: "1 karta / 2 s",
-    votingInstruction: "Wybierz gracza, który Twoim zdaniem miał inne pytanie, i zatwierdź głos.",
+    votingInstruction: "Dotknij karty podejrzanego gracza, aby na niego zagłosować.",
     rerollVote: (votes, needed) => `Zmień pytanie (${votes}/${needed})`,
     rerollVoted: (votes, needed) => `Chcesz zmiany (${votes}/${needed})`,
     nextRoundVote: "Zagłosuj za następną rundą",
@@ -1323,6 +1338,10 @@ const es: TranslationStrings = {
     liveAtTable: "En la mesa",
     reconnectingShort: "Reconectando · acciones en pausa",
     roomCode: "Código de sala",
+    roomName: "Nombre de la sala",
+    editRoomName: "Editar nombre de la sala",
+    saveRoomName: "Guardar",
+    cancelRoomName: "Cancelar",
     hideCode: "Ocultar código",
     showCode: "Mostrar código",
     copied: "¡Copiado!",
@@ -1336,6 +1355,7 @@ const es: TranslationStrings = {
     pickYourVibe: "Elige tu estilo",
     chooseYourColour: "Elige tu color",
     selectedColour: (name) => `Seleccionado: ${name}`,
+    colorNames: { coral: "Coral", amber: "Ámbar", mint: "Menta", cyan: "Cian", blue: "Azul", violet: "Violeta", rose: "Rosa", lime: "Lima" },
     occupied: "ocupado",
     selected: "seleccionado",
     squadMember: "Miembro del grupo",
@@ -1453,6 +1473,8 @@ const es: TranslationStrings = {
     lockedInProgress: (done, total) => `${done}/${total} listos`,
     questionInProgress: (seconds) => `Pregunta en ${seconds}s`,
     readyProgress: (done, total) => `${done}/${total} listos`,
+    flippedProgress: (done, total) => `${done}/${total} cartas reveladas`,
+    tapToEnterVoting: "Toca tu respuesta para votar",
     votedProgress: (done, total) => `${done}/${total} votaron`,
     revealQuestion: "Revelar pregunta",
     readyToVote: "Listo para votar",
@@ -1473,10 +1495,8 @@ const es: TranslationStrings = {
     shufflingCard: "Barajando tu carta secreta…",
     yourAnswer: "Tu respuesta",
     sameRoomShareAnswers: "Compartid las respuestas",
-    sameRoomAnswerGuide: "Muestra o lee tu respuesta al grupo. Cuando terminéis de hablar, pulsa «Listo para votar». El juego espera a todos.",
     showMyAnswer: "Mostrar mi respuesta",
-    hideMyAnswer: "Ocultar mi respuesta",
-    sameRoomVotingInstruction: "Recuerda las respuestas que has oído. Elige a quien creas que recibió una pregunta distinta.",
+    sameRoomVotingInstruction: "Toca la carta de otro jugador para votarlo.",
     answerPlaceholder: "Escribe una respuesta corta y creíble...",
     answerHelp: "Una frase directa. Recargar solo conserva una respuesta enviada.",
     answerLocked: "¡Respuesta enviada!",
@@ -1516,7 +1536,7 @@ const es: TranslationStrings = {
     flippingCardOf: (current, total) => `Revelando carta ${current} de ${total}…`,
     readyForRealQ: "Listos para la pregunta real",
     oneCardPerSec: "1 carta / 2 seg",
-    votingInstruction: "Elige al jugador que crees que tuvo la pregunta falsa y confirma tu voto.",
+    votingInstruction: "Toca la carta del jugador que sospechas para votarlo.",
     rerollVote: (votes, needed) => `Cambiar pregunta (${votes}/${needed})`,
     rerollVoted: (votes, needed) => `Votado cambiar (${votes}/${needed})`,
     nextRoundVote: "Votar por la siguiente ronda",
@@ -1686,6 +1706,10 @@ const de: TranslationStrings = {
     liveAtTable: "Live am Tisch",
     reconnectingShort: "Verbinden · Aktionen pausiert",
     roomCode: "Raumcode",
+    roomName: "Raumname",
+    editRoomName: "Raumnamen bearbeiten",
+    saveRoomName: "Speichern",
+    cancelRoomName: "Abbrechen",
     hideCode: "Code verbergen",
     showCode: "Code zeigen",
     copied: "Kopiert!",
@@ -1699,6 +1723,7 @@ const de: TranslationStrings = {
     pickYourVibe: "Wähle deinen Stil",
     chooseYourColour: "Wähle deine Farbe",
     selectedColour: (name) => `Gewählt: ${name}`,
+    colorNames: { coral: "Koralle", amber: "Bernstein", mint: "Mint", cyan: "Türkis", blue: "Blau", violet: "Violett", rose: "Rosa", lime: "Limette" },
     occupied: "belegt",
     selected: "gewählt",
     squadMember: "Mitspieler",
@@ -1816,6 +1841,8 @@ const de: TranslationStrings = {
     lockedInProgress: (done, total) => `${done}/${total} fertig`,
     questionInProgress: (seconds) => `Frage in ${seconds}s`,
     readyProgress: (done, total) => `${done}/${total} bereit`,
+    flippedProgress: (done, total) => `${done}/${total} aufgedeckt`,
+    tapToEnterVoting: "Tippe zum Abstimmen auf deine Antwort",
     votedProgress: (done, total) => `${done}/${total} abgestimmt`,
     revealQuestion: "Frage aufdecken",
     readyToVote: "Bereit zum Abstimmen",
@@ -1836,10 +1863,8 @@ const de: TranslationStrings = {
     shufflingCard: "Deine geheime Karte wird gemischt…",
     yourAnswer: "Deine Antwort",
     sameRoomShareAnswers: "Antworten teilen",
-    sameRoomAnswerGuide: "Zeig der Gruppe deine Antwort oder lies sie vor. Tippe auf „Bereit zum Abstimmen“, wenn ihr fertig seid. Das Spiel wartet auf alle.",
     showMyAnswer: "Meine Antwort zeigen",
-    hideMyAnswer: "Meine Antwort verbergen",
-    sameRoomVotingInstruction: "Denk an die Antworten, die du gehört hast. Wähle die Person, die deiner Meinung nach eine andere Frage bekommen hat.",
+    sameRoomVotingInstruction: "Tippe auf die Karte einer anderen Person, um für sie zu stimmen.",
     answerPlaceholder: "Schreib eine kurze, glaubwürdige Antwort...",
     answerHelp: "Halte es kurz und knackig. Neuladen behält nur eine gesendete Antwort.",
     answerLocked: "Antwort gesendet!",
@@ -1879,7 +1904,7 @@ const de: TranslationStrings = {
     flippingCardOf: (current, total) => `Decke Karte ${current} von ${total} auf…`,
     readyForRealQ: "Bereit für die echte Frage",
     oneCardPerSec: "1 Karte / 2 Sek.",
-    votingInstruction: "Wähle die Person, die vermutlich die falsche Frage hatte, und gib deine Stimme ab.",
+    votingInstruction: "Tippe auf die Karte der verdächtigen Person, um für sie zu stimmen.",
     rerollVote: (votes, needed) => `Frage neu würfeln (${votes}/${needed})`,
     rerollVoted: (votes, needed) => `Für Neu-Wurf (${votes}/${needed})`,
     nextRoundVote: "Für die nächste Runde stimmen",
@@ -2049,6 +2074,10 @@ const fr: TranslationStrings = {
     liveAtTable: "À table",
     reconnectingShort: "Reconnexion · actions en pause",
     roomCode: "Code du salon",
+    roomName: "Nom du salon",
+    editRoomName: "Modifier le nom du salon",
+    saveRoomName: "Enregistrer",
+    cancelRoomName: "Annuler",
     hideCode: "Masquer le code",
     showCode: "Afficher le code",
     copied: "Copié !",
@@ -2062,6 +2091,7 @@ const fr: TranslationStrings = {
     pickYourVibe: "Choisis ton style",
     chooseYourColour: "Choisis ta couleur",
     selectedColour: (name) => `Sélectionnée : ${name}`,
+    colorNames: { coral: "Corail", amber: "Ambre", mint: "Menthe", cyan: "Cyan", blue: "Bleu", violet: "Violet", rose: "Rose", lime: "Vert lime" },
     occupied: "occupée",
     selected: "sélectionnée",
     squadMember: "Membre du groupe",
@@ -2179,6 +2209,8 @@ const fr: TranslationStrings = {
     lockedInProgress: (done, total) => `${done}/${total} validés`,
     questionInProgress: (seconds) => `Question dans ${seconds}s`,
     readyProgress: (done, total) => `${done}/${total} prêts`,
+    flippedProgress: (done, total) => `${done}/${total} cartes retournées`,
+    tapToEnterVoting: "Touche ta réponse pour voter",
     votedProgress: (done, total) => `${done}/${total} ont voté`,
     revealQuestion: "Révéler la question",
     readyToVote: "Prêt à voter",
@@ -2199,10 +2231,8 @@ const fr: TranslationStrings = {
     shufflingCard: "Mélange de ta carte secrète…",
     yourAnswer: "Ta réponse",
     sameRoomShareAnswers: "Partagez vos réponses",
-    sameRoomAnswerGuide: "Montre ta réponse au groupe ou lis-la à voix haute. Après la discussion, appuie sur « Prêt à voter ». Le jeu attend tout le monde.",
     showMyAnswer: "Afficher ma réponse",
-    hideMyAnswer: "Masquer ma réponse",
-    sameRoomVotingInstruction: "Repense aux réponses que tu as entendues. Choisis la personne qui, selon toi, a reçu une autre question.",
+    sameRoomVotingInstruction: "Touche la carte d'un autre joueur pour voter contre lui.",
     answerPlaceholder: "Écris une réponse courte et crédible...",
     answerHelp: "Une phrase percutante. Recharger ne conserve qu'une réponse envoyée.",
     answerLocked: "Réponse envoyée !",
@@ -2242,7 +2272,7 @@ const fr: TranslationStrings = {
     flippingCardOf: (current, total) => `Révélation de la carte ${current} sur ${total}…`,
     readyForRealQ: "Prêts pour la vraie question",
     oneCardPerSec: "1 carte / 2 sec",
-    votingInstruction: "Choisis la personne qui avait selon toi la fausse question, puis confirme ton vote.",
+    votingInstruction: "Touche la carte de la personne que tu soupçonnes pour voter contre elle.",
     rerollVote: (votes, needed) => `Changer la question (${votes}/${needed})`,
     rerollVoted: (votes, needed) => `Vote pour changer (${votes}/${needed})`,
     nextRoundVote: "Voter pour la manche suivante",

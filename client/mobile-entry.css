@@ -1,0 +1,113 @@
+.entry-topbar-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  min-width: 0;
+}
+
+.entry-topbar select.entry-language {
+  width: auto;
+  min-height: 34px;
+  padding: 4px 8px;
+  font-size: .8125rem;
+}
+
+@media (width > 720px) {
+  .entry-layout.home-hero { row-gap: 16px; }
+
+  /* Only the non-interactive example changes positions on desktop. */
+  .entry-layout > .home-table { grid-area: 1 / 2; }
+  .entry-layout > :is(.play-panel, .home-grid) { grid-column: 1 / -1; }
+  .entry-layout > .play-panel { margin-block: 18px; }
+}
+
+@media (max-width: 720px) {
+  .entry-shell {
+    padding-block-start: 8px;
+    overflow-wrap: anywhere;
+  }
+
+  .entry-shell > .entry-topbar {
+    flex-wrap: wrap;
+    gap: 4px 12px;
+    padding-block-end: 8px;
+  }
+
+  .entry-topbar .brand { min-height: 44px; }
+  .entry-topbar .eyebrow { display: none; }
+
+  .entry-shell > .entry-topbar.topbar > .entry-topbar-controls {
+    justify-content: flex-start;
+    gap: 8px;
+  }
+
+  .entry-shell :is(.quiet-button, .public-party .link-button, .public-party .primary),
+  .entry-topbar :is(select.entry-language, .header-questions-btn) {
+    min-height: 44px;
+  }
+
+  .entry-shell :is(.primary, .secondary, .quiet-button) {
+    max-width: 100%;
+  }
+
+  .entry-layout .home-hero-copy { gap: 8px; }
+  .entry-layout .home-hero-copy > p:not(.eyebrow) { font-size: .9375rem; }
+  .entry-layout .home-hero-copy .button-row { gap: 4px 8px; }
+  .entry-layout .home-hero-copy .button-row a { padding-inline: 8px; }
+
+  .entry-layout .hero-facts {
+    gap: 4px 12px;
+    color: #ece6ff;
+    font-size: .8125rem;
+  }
+
+  .entry-layout .hero-facts > span {
+    display: block;
+    padding: 0;
+    border: 0;
+    background: none;
+    box-shadow: none;
+  }
+
+  .entry-layout .hero-facts strong { color: var(--sun); font-size: inherit; }
+
+  .entry-layout .home-grid { --check-in-padding: 12px; }
+  .entry-layout .form-card { gap: 8px; }
+  .entry-layout .form-card-heading h2 { font-size: 1.125rem; }
+  .entry-layout .form-card-heading :is(.eyebrow, .sticker-badge) { display: none; }
+  .entry-layout .join-room-card > p { font-size: .875rem; }
+
+  .entry-layout .form-card form {
+    grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+    align-items: end;
+    gap: 8px;
+  }
+
+  .entry-layout .form-card form > button {
+    width: 100%;
+    min-width: 0;
+    padding-inline: 8px;
+  }
+
+  .entry-shell :is(.return-card, .section-heading, .public-party) { flex-wrap: wrap; }
+  .entry-shell .return-card .button-row { flex-shrink: 1; }
+
+  .entry-shell .invitation-card {
+    margin-block-start: 12px;
+    padding: 16px;
+  }
+
+  .entry-shell .invitation-card .join-form {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+  }
+
+  .entry-shell :is(.page-footer a, .invitation-card > .text-link) {
+    display: inline-flex;
+    align-items: center;
+    min-width: 44px;
+    min-height: 44px;
+  }
+}

@@ -1018,7 +1018,7 @@ test("a reroll majority can replace the prompt while a member reconnects", () =>
   expect(state.players.find((player) => player.id === disconnectedPlayerId)?.connected).toBe(false);
 });
 
-test("same-room keeps auto-configured answer reveals manual until everyone is ready", () => {
+test("same-room pauses after the last flip before sharing the question, then admits voters individually", () => {
   const state = makeParty({
     settings: { visibility: "private", questionRevealMode: "auto", questionSource: "custom", playMode: "same_room" },
     customQuestions: [{ id: "custom:one", normalQuestion: "Favourite season?", impostorQuestion: "Favourite month?" }],
@@ -1034,32 +1034,86 @@ test("same-room keeps auto-configured answer reveals manual until everyone is re
   expect(state.round?.questionRevealAt).toBeNull();
   expect(advanceGameDeadline(state, { ...context, now: context.now + 60_000 })).toBe(false);
   for (const playerId of PLAYER_IDS) {
-    const snapshot = projectParty(state, playerId, new Set(PLAYER_IDS));
+    const snapshot = projectParty(state, playerId, context.connectedIds);
     expect(snapshot.round).not.toHaveProperty("answers");
     expect(snapshot.round).not.toHaveProperty("normalQuestion");
     expect(snapshot.round?.canVote).toBe(false);
   }
 
-  for (const playerId of PLAYER_IDS) {
-    apply(state, playerId, { type: "set_ready", ready: true }, context);
-    if (playerId !== PLAYER_IDS.at(-1)) expect(state.phase).toBe("answers");
+  const [impostor, firstVoter, secondVoter] = PLAYER_IDS;
+  const flip = { type: "set_ready", ready: true } as const;
+  const undo = { type: "set_ready", ready: false } as const;
+  const vote = { type: "vote", targetPlayerId: impostor } as const;
+  const firstFlipRequest = actionRequest(state, flip);
+  apply(state, firstVoter, flip, context);
+  apply(state, firstVoter, flip, context);
+  expect(caughtPartyError(() => apply(state, firstVoter, undo, context)).code).toBe("FORBIDDEN");
+  apply(state, secondVoter, flip, context);
+  expect(state.phase).toBe("answers");
+  expect(state.round?.questionRevealAt).toBeNull();
+  apply(state, impostor, flip, context);
+  const revealAt = context.now + 2_000;
+  expect(state.round?.questionRevealAt).toBe(revealAt);
+  const beforeReveal = { ...context, now: revealAt - 1 };
+  applyGameAction(state, firstVoter, firstFlipRequest, beforeReveal);
+  expect(state.round?.questionRevealAt).toBe(revealAt);
+  expect(advanceGameDeadline(state, beforeReveal)).toBe(false);
+  expect(state.phase).toBe("answers");
+  for (const [index, playerId] of PLAYER_IDS.entries()) {
+    const snapshot = projectParty(state, playerId, context.connectedIds);
+    expect(snapshot.players.every((player) => player.isReady)).toBe(true);
+    expect(snapshot.round?.myAnswer).toBe(`answer ${index + 1}`);
+    expect(snapshot.round).not.toHaveProperty("answers");
+    expect(snapshot.round).not.toHaveProperty("normalQuestion");
+    expect(snapshot.round?.canVote).toBe(false);
   }
-  expect(state.phase).toBe("voting");
+  const prematureContinue = { ...firstFlipRequest, expectedPhase: "question" } as const;
+  expect(caughtPartyError(() => applyGameAction(state, firstVoter, prematureContinue, beforeReveal)).code).toBe("STALE_ACTION");
+  context.now = revealAt;
+  expect(advanceGameDeadline(state, context)).toBe(true);
+  expect(state.phase).toBe("question");
+  expect(state.round?.questionRevealAt).toBeNull();
 
   for (const playerId of PLAYER_IDS) {
-    const snapshot = projectParty(state, playerId, new Set(PLAYER_IDS));
+    const snapshot = projectParty(state, playerId, context.connectedIds);
+    expect(snapshot.players.every((player) => !player.isReady)).toBe(true);
     expect(snapshot.round).not.toHaveProperty("answers");
     expect(snapshot.round?.normalQuestion).toBe("Favourite season?");
-    expect(snapshot.round?.canVote).toBe(playerId !== HOST_ID);
+    expect(snapshot.round?.canVote).toBe(false);
   }
+  expect(caughtPartyError(() => apply(state, firstVoter, undo, context)).code).toBe("FORBIDDEN");
+  expect(caughtPartyError(() => apply(state, firstVoter, vote, context)).code).toBe("FORBIDDEN");
+  expect(caughtPartyError(() => applyGameAction(state, firstVoter, firstFlipRequest, context)).code).toBe("STALE_ACTION");
 
-  for (const playerId of PLAYER_IDS.slice(1)) {
-    apply(state, playerId, { type: "vote", targetPlayerId: HOST_ID }, context);
-  }
+  const secondTapRequest = actionRequest(state, flip);
+  applyGameAction(state, firstVoter, secondTapRequest, context);
+  applyGameAction(state, firstVoter, secondTapRequest, context);
+  expect(state.phase).toBe("voting");
+  expect(caughtPartyError(() => apply(state, firstVoter, undo, context)).code).toBe("FORBIDDEN");
+  expect(caughtPartyError(() => apply(state, secondVoter, vote, context)).code).toBe("NOT_READY");
+  expect(caughtPartyError(() => apply(state, firstVoter, { type: "vote", targetPlayerId: firstVoter }, context)).code).toBe("INVALID_VOTE");
+  const firstBoard = projectParty(state, firstVoter, context.connectedIds).round;
+  expect(firstBoard?.answers).toEqual({ [impostor]: "answer 1", [secondVoter]: "answer 3" });
+  expect(firstBoard?.myAnswer).toBe("answer 2");
+  expect(firstBoard?.canVote).toBe(true);
+  const waiting = projectParty(state, secondVoter, context.connectedIds).round;
+  expect(waiting).not.toHaveProperty("answers");
+  expect(waiting?.normalQuestion).toBe("Favourite season?");
+  expect(waiting?.canVote).toBe(false);
+  apply(state, firstVoter, vote, context);
+  expect(advanceGameDeadline(state, { ...context, now: context.now + 60_000 })).toBe(false);
+
+  applyGameAction(state, secondVoter, secondTapRequest, context);
+  apply(state, impostor, flip, context);
+  const impostorRound = projectParty(state, impostor, context.connectedIds).round;
+  expect(impostorRound?.answers).toEqual({ [firstVoter]: "answer 2", [secondVoter]: "answer 3" });
+  expect(impostorRound?.canVote).toBe(false);
+  expect(caughtPartyError(() => apply(state, impostor, { type: "vote", targetPlayerId: firstVoter }, context)).code).toBe("FORBIDDEN");
+  apply(state, secondVoter, vote, context);
   expect(advanceGameDeadline(state, { ...context, now: context.now + 5_000 })).toBe(true);
   expect(state.phase).toBe("results");
   for (const playerId of PLAYER_IDS) {
-    const snapshot = projectParty(state, playerId, new Set(PLAYER_IDS));
+    const snapshot = projectParty(state, playerId, context.connectedIds);
     expect(snapshot.round?.answers).toEqual({
       [PLAYER_IDS[0]]: "answer 1",
       [PLAYER_IDS[1]]: "answer 2",
@@ -1086,8 +1140,10 @@ test("same-room answer timeouts do not start an automatic reveal timer", () => {
   expect(advanceGameDeadline(state, { ...context, now: context.now + 300_000 })).toBe(false);
   expect(state.phase).toBe("answers");
 
-  for (const playerId of PLAYER_IDS) apply(state, playerId, { type: "set_ready", ready: true }, context);
-  expect(state.phase).toBe("voting");
+  const flipContext = { ...context, now: context.now + 300_000 };
+  readyAll(state, flipContext);
+  expect(state.phase).toBe("answers");
+  expect(state.round?.questionRevealAt).toBe(flipContext.now + 2_000);
 });
 test("reroll thresholds are strict majorities for 3 through 8 participants", () => {
   const cases = [[3, 2], [4, 3], [5, 3], [6, 4], [7, 4], [8, 5]] as const;

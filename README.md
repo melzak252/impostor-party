@@ -5,7 +5,7 @@ A real-time party game for 3–6 players. Everyone answers a private prompt; one
 The bright card-table interface keeps player identities and answers front and center, with sequential answer reveals. It adapts to mobile and respects reduced-motion preferences.
 
 - **Online** (default): Compare answers on your screen before voting.
-- **Same Room**: The host selects this mode in the lobby and plays too. Everyone joins from their own device using the usual invite link or room code. After submitting, tap **Show my answer** to share it in person, then tap **Ready to vote** when you're done talking. The game waits for everyone before showing the real question and opening the vote. Other players' answers stay off your screen until the results recap.
+- **Same Room**: The host selects this mode in the lobby and plays too. Everyone joins from their own device using the usual invite link or room code. After submitting, tap your **?** answer card to show your own answer and share it in person. The real question flips over when everyone has opened their card. Tap your answer again to enter voting on your device, where you can see the other players and their answers.
 
 In either mode, a strict majority of current members must vote to reroll a question. After results, a strict majority must vote to start the next round. Tap a vote button again to take back your vote before the threshold. Temporary disconnections preserve next-round consent and do not block a connected majority; an actual departure clears it. Starting a round from the lobby requires every current member to be connected. The host can still return the room to the lobby from results.
 
